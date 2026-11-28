@@ -560,6 +560,7 @@ function renderStats() {
   const theme = THEMES.find((t) => t.id === s.theme);
   if (theme.warn) warns.push(['bad', theme.warn]);
   if (s.night) warns.push(['', theme.warnNight || NIGHT_GENERIC_WARN]);
+  if (state.song.engine === 'hook' && state.song.hook.quality < 0.72) warns.push(['bad', `Fiabilité faible (${Math.round(state.song.hook.quality * 100)} %) : aucune reprise assez propre n’a été trouvée pour ce titre, le refrain risque d’être méconnaissable. Essaie une autre source dans le bandeau, ou cherche une partition MIDI du morceau.`]);
   if (state.song.engine === 'hook') warns.push(['info', `Refrain épuré : ${state.song.hook.bars} mesures repérées dans la version « ${state.song.hook.source.title} » (${state.song.hook.source.styleLabel}) de ${state.song.hook.source.artist}, répétées ${state.song.hook.reps} fois. Si ça ne sonne pas juste, choisis une autre source au-dessus du niveau. « Original » fait écouter ce passage.`]);
   else if (!state.song.exact && state.song.engine === 'stems') warns.push(['info', `Pistes séparées par IA (Demucs) : mélodie tirée de la voix isolée, basse et batterie de leurs propres pistes, calées sur ${state.song.bpm} BPM. Pour un résultat exact, préfère une partition MIDI.`]);
   else if (!state.song.exact) warns.push(['info', state.song.engine === 'essentia'
