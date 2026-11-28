@@ -5,6 +5,7 @@ import { parseMidi, transcribeAudio, autoAssign, DEMOS } from './music.js';
 import { buildLevel } from './arranger.js';
 import { LevelView } from './renderer.js';
 import { Player, playEntityNote, audioCtx } from './audio.js';
+import { iconURL, loadCustomSprites, onSpritesChange, SPRITE_IDS } from './sprites.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,6 +21,7 @@ const state = {
   },
   result: null,
   listen: 'level',
+  beat: { enabled: false, pattern: 'pop', bpm: 120 },
 };
 
 const view = new LevelView($('#level'), $('#mini'));
@@ -180,6 +182,9 @@ function setSong(song) {
   state.song = song;
   state.tracks = autoAssign(song);
   guide.screen = 0; guide.done.clear();
+  state.beat.bpm = song.bpm || 120;
+  state.beat.enabled = !song.tracks.some((t) => t.isDrum);
+  syncBeat();
   const s = state.settings;
   s.start = 0;
   s.end = Math.ceil(song.duration * 10) / 10;
@@ -289,9 +294,9 @@ function renderTracks() {
         <button class="mini-play" type="button" title="Écouter cet instrument" aria-label="Écouter cet instrument">▶</button>
       </div>
       ${t.isDrum
-        ? `<div class="drum-map">Grosse caisse → ${esc(ents[t.drumMap.kick].name)} · Caisse claire → ${esc(ents[t.drumMap.snare].name)} · Cymbales → ${esc(ents[t.drumMap.hat].name)}</div>`
+        ? `<div class="drum-map">${[['kick', 'Grosse caisse'], ['snare', 'Caisse claire'], ['hat', 'Cymbales']].map(([k, l]) => `<span><img class="ico" src="${iconURL(t.drumMap[k])}" alt="">${l} : ${esc(ents[t.drumMap[k]].name)}</span>`).join('')}</div>`
         : `<div class="track-row">
-            <i class="swatch big" style="background:${ents[t.entity]?.color || '#888'}"></i>
+            <img class="ico" src="${iconURL(t.isDrum ? 'bobomb' : t.entity)}" alt="">
             <select class="t-ent">${entityOptions(t.entity)}</select>
             <div class="tp" title="Transposition (demi-tons)"><button type="button" class="t-dn">−</button><span>${t.transpose > 0 ? '+' : ''}${t.transpose}</span><button type="button" class="t-up">+</button></div>
           </div>`}
@@ -320,6 +325,46 @@ function previewTrack(t) {
   ns.forEach((n) => playEntityNote(ents[n.entity], n.midi, c.currentTime + 0.05 + (n.tq - t0)));
 }
 
+/* ---------- Beat automatique (POW, stalactites, Lance-Bill) ---------- */
+const BEAT_TRACK = { id: 'beat', name: 'Beat auto', family: 'Percussions', isDrum: true, enabled: true, priority: 6, transpose: 0,
+  drumMap: { kick: 'pow', snare: 'blaster', hat: 'icicle' } };
+const PATTERNS = { // pas de double-croche sur une mesure de 16
+  simple: { kick: [0, 8], snare: [4, 12], hat: [] },
+  pop: { kick: [0, 8, 10], snare: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14] },
+  disco: { kick: [0, 4, 8, 12], snare: [4, 12], hat: [2, 6, 10, 14] },
+  half: { kick: [0], snare: [8], hat: [0, 4, 8, 12] },
+  kick: { kick: [0, 4, 8, 12], snare: [], hat: [] },
+};
+function beatNotes() {
+  const b = state.beat;
+  if (!b.enabled || !state.song) return { notes: [], track: null };
+  const step = 60 / b.bpm / 4;
+  const first = state.song.notes.reduce((m, n) => Math.min(m, n.t), Infinity);
+  const t0 = Number.isFinite(first) ? first : 0;
+  const pat = PATTERNS[b.pattern];
+  const notes = [];
+  const end = state.song.duration;
+  for (let bar = 0; t0 + bar * 16 * step < end; bar++) {
+    for (const [kind, midi] of [['kick', 36], ['snare', 38], ['hat', 42]]) {
+      for (const st of pat[kind]) {
+        const t = t0 + (bar * 16 + st) * step;
+        if (t < end) notes.push({ t, d: step, midi, vel: kind === 'hat' ? 0.5 : 0.8, track: 'beat' });
+      }
+    }
+  }
+  return { notes, track: { ...BEAT_TRACK, noteCount: notes.length, avg: 40 } };
+}
+function syncBeat() {
+  const b = state.beat;
+  $('#beatOn').checked = b.enabled;
+  $('#beatCard').classList.toggle('off', !b.enabled);
+  $('#beatPattern').value = b.pattern;
+  $('#beatBpm').value = b.bpm;
+}
+$('#beatOn').addEventListener('change', (e) => { state.beat.enabled = e.target.checked; syncBeat(); rebuild(); });
+$('#beatPattern').addEventListener('change', (e) => { state.beat.pattern = e.target.value; rebuild(); });
+$('#beatBpm').addEventListener('input', (e) => { const v = +e.target.value; if (v >= 40 && v <= 240) { state.beat.bpm = v; debounceRebuild(); } });
+
 let rebuildTimer = null;
 function debounceRebuild() { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(rebuild, 120); }
 
@@ -330,7 +375,9 @@ function rebuild() {
   const pos = player.position;
   stopAll(false);
   const s = state.settings;
-  const r = buildLevel(state.song.notes, state.tracks, s, state.cal);
+  const beat = beatNotes();
+  const allTracks = beat.track ? [...state.tracks, beat.track] : state.tracks;
+  const r = buildLevel(beat.notes.length ? [...state.song.notes, ...beat.notes] : state.song.notes, allTracks, s, state.cal);
   state.result = r;
   const c = r.chosen;
   const ents = Object.fromEntries(state.cal.entities.map((e) => [e.id, e]));
@@ -441,8 +488,9 @@ function renderStats() {
     </div>
     ${meter('Ennemis', res.counts.enemy, lim.enemy)}
     ${meter('Objets', res.counts.item, lim.item)}
+    ${res.counts.gizmo ? meter('Mécanismes (stalactites)', res.counts.gizmo, lim.gizmo) : ''}
     ${meter('Blocs note', res.counts.block, lim.block)}
-    <div class="legend">${used.map((id) => `<span><i class="swatch" style="background:${ents[id].color}"></i>${esc(ents[id].name)} · ${esc(ents[id].sound)}</span>`).join('')}</div>
+    <div class="legend">${used.map((id) => `<span><img class="ico" src="${iconURL(id)}" alt="">${esc(ents[id].name)} · ${esc(ents[id].sound)}</span>`).join('')}</div>
     <div class="warns">${warns.map(([k, w]) => `<div class="warn ${k}">${esc(w)}</div>`).join('')}</div>`;
 }
 
@@ -488,7 +536,7 @@ function renderGuide() {
         <button class="mini-play" type="button" title="Écouter la colonne" aria-label="Écouter la colonne">▶</button>
       </div>
       <div class="chips-col">${ns.map((n) => `<button type="button" class="nchip" data-y="${n.y}">
-        <i class="swatch" style="background:${ents[n.entity].color}"></i>
+        <img class="ico" src="${iconURL(n.entity)}" alt="">
         <span class="nchip-ent">${esc(ents[n.entity].name)}</span>
         <span class="nchip-y">Y ${n.y}</span>
         <span class="nchip-n">${n.drum ? esc(ents[n.entity].sound) : noteName(n.midi)}</span></button>`).join('')}</div>
@@ -619,10 +667,11 @@ function play(from = null) {
     } else {
       // original MIDI : toutes les notes, timing exact, sans quantification
       const ents = Object.fromEntries(state.cal.entities.map((e) => [e.id, e]));
-      const trk = new Map(state.tracks.map((t) => [t.id, t]));
+      const trk = new Map([...state.tracks, BEAT_TRACK].map((t) => [t.id, t]));
       const ev = state.result.prepared.notes.map((n) => {
         const t = trk.get(n.track);
-        const ent = t.isDrum ? ents[{ 35: 'bobomb', 36: 'bobomb', 37: 'blaster', 38: 'blaster', 39: 'blaster', 40: 'blaster' }[n.midi] || 'thwomp'] : ents[t.entity];
+        const kind = n.midi === 35 || n.midi === 36 ? 'kick' : [37, 38, 39, 40].includes(n.midi) ? 'snare' : 'hat';
+        const ent = t.isDrum ? ents[(t.drumMap || { kick: 'bobomb', snare: 'blaster', hat: 'thwomp' })[kind]] : ents[t.entity];
         return { time: n.t, entity: ent, midi: n.midi, vel: n.vel ?? 0.8 };
       });
       player.load(ev, state.result.prepared.duration);
@@ -717,7 +766,7 @@ function renderCalib() {
     `<label>${esc(m.name)}<input type="number" step="0.01" min="0.1" data-m="${m.id}" value="${pxToTps(m.px).toFixed(3)}"></label>`).join('');
   $('#calibBases').innerHTML = cal.entities.map((e) =>
     `<label>${esc(e.name)} <small style="color:var(--muted)">${esc(noteNameEn(e.base))}</small><input type="number" step="1" min="0" max="120" data-e="${e.id}" value="${e.base}"></label>`).join('');
-  $('#calibLimits').innerHTML = [['enemy', 'Ennemis'], ['item', 'Objets'], ['block', 'Blocs']].map(([k, l]) =>
+  $('#calibLimits').innerHTML = [['enemy', 'Ennemis'], ['item', 'Objets'], ['gizmo', 'Mécanismes'], ['block', 'Blocs']].map(([k, l]) =>
     `<label>${l}<input type="number" step="1" min="1" data-l="${k}" value="${cal.limits[k]}"></label>`).join('');
 }
 $('#calibSave').addEventListener('click', () => {
@@ -733,3 +782,7 @@ $('#calibReset').addEventListener('click', () => { state.cal = resetCalibration(
 
 buildStaticControls();
 syncControls();
+// sprites personnels optionnels : assets/sprites/<id>.png
+loadCustomSprites(SPRITE_IDS);
+$('#beatIcons').innerHTML = ['pow', 'icicle', 'blaster'].map((id) => `<img class="ico" src="${iconURL(id)}" alt="">`).join('');
+onSpritesChange(() => { if (state.result) { renderTracks(); renderStats(); renderGuide(); } view.draw(); });

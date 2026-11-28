@@ -54,6 +54,8 @@ export const ENTITIES = [
   { id: 'bobomb', name: 'Bob-omb', cat: 'enemy', sound: 'Grosse caisse', base: 36, color: '#2c3e50', glyph: 'GC', synth: 'kick', drum: 'kick' },
   { id: 'blaster', name: 'Lance-Bill', cat: 'enemy', sound: 'Caisse claire', base: 38, color: '#34495e', glyph: 'CC', synth: 'snare', drum: 'snare' },
   { id: 'thwomp', name: 'Thwomp', cat: 'enemy', sound: 'Cymbale / Hi-hat', base: 42, color: '#95a5a6', glyph: 'HH', synth: 'hat', drum: 'hat' },
+  { id: 'pow', name: 'Bloc POW', cat: 'item', sound: 'Grosse caisse (boum)', base: 36, color: '#2f6fe0', glyph: 'PO', synth: 'kick', drum: 'kick' },
+  { id: 'icicle', name: 'Stalactite', cat: 'gizmo', sound: 'Charleston (cling)', base: 42, color: '#9fdcff', glyph: 'St', synth: 'hat', drum: 'hat' },
   { id: 'mushroom', name: 'Super Champignon', cat: 'item', sound: 'Cloche', base: 62, color: '#e8413c', glyph: 'Ch', synth: 'bell' },
   { id: 'oneup', name: 'Champignon 1-Up', cat: 'item', sound: 'Synthé lead', base: 50, color: '#27ae60', glyph: '1U', synth: 'lead' },
   { id: 'fireflower', name: 'Fleur de feu', cat: 'item', sound: 'Marimba', base: 50, color: '#ff8c1a', glyph: 'Ff', synth: 'marimba' },
@@ -63,7 +65,7 @@ export const ENTITIES = [
 export const ENTITY_BY_ID = Object.fromEntries(ENTITIES.map((e) => [e.id, e]));
 
 // Limites par zone (zone principale). Modifiables dans la calibration.
-export const DEFAULT_LIMITS = { enemy: 100, item: 100, block: 2000 };
+export const DEFAULT_LIMITS = { enemy: 100, item: 100, gizmo: 100, block: 2000 };
 
 // Méthodes de déplacement (vitesse en pixels/frame à 60 fps, 16 px = 1 bloc).
 // kind: autoscroll = caméra imposée ; player = le joueur se déplace ; locked = joueur transporté.

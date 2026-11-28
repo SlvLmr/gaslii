@@ -1,5 +1,6 @@
 // Rendu canvas du niveau : décor, sol, blocs note, entités, caméra, tête de lecture.
-import { LEVEL_ROWS, VIEW_COLS, NOTE_ROW_MIN, noteName } from './smm.js';
+import { LEVEL_ROWS, VIEW_COLS, noteName } from './smm.js';
+import { drawEntity, drawPlayerSprite } from './sprites.js';
 
 export class LevelView {
   constructor(canvas, minimap) {
@@ -153,7 +154,7 @@ export class LevelView {
       const fl = this.highlight.get(`${n.x},${n.y}`);
       const age = fl ? (now - fl) / 350 : 1;
       this._noteBlock(g, sx(n.x), sy(n.y), ts, style, age < 1 ? age : null);
-      this._entity(g, sx(n.x), sy(n.y + 1) - (age < 1 ? Math.sin(age * Math.PI) * ts * 0.6 : 0), ts, L.entities[n.entity], style);
+      this._entity(g, sx(n.x), sy(n.y + 1) - (age < 1 ? Math.sin(age * Math.PI) * ts * 0.6 : 0), ts, L.entities[n.entity]);
     }
 
     // écran en cours de construction (onglet Construire)
@@ -176,7 +177,9 @@ export class LevelView {
       g.strokeStyle = 'rgba(255,255,255,.5)'; g.setLineDash([6, 6]); g.lineWidth = 1.5;
       g.strokeRect(camLeft + 0.5, 0.5, VIEW_COLS * ts, H - 1); g.setLineDash([]);
       g.fillStyle = '#ffd60a'; g.fillRect(loadX - 1, 0, 3, H);
-      this._player(g, camLeft + VIEW_COLS * ts * 0.4, sy(1), ts);
+      this._player(g, camLeft + VIEW_COLS * ts * 0.4, this._footY(sy, ts, L), ts, true);
+    } else {
+      this._player(g, sx(1.5), this._footY(sy, ts, L), ts, false);
     }
 
     // survol
@@ -211,6 +214,8 @@ export class LevelView {
     }
     g.globalAlpha = 1;
   }
+
+  _footY(sy, ts, L) { return sy(0) - (L.method.id.includes('conv') ? ts * 0.35 : L.method.id.startsWith('lift') ? ts * 0.4 : 0); }
 
   _ground(g, X, Y, ts, theme, style, L, x) {
     const [top, deep] = theme.ground;
@@ -260,32 +265,15 @@ export class LevelView {
     g.fillText('♪', X + ts / 2, Y + ts / 2 + 1);
   }
 
-  _entity(g, X, Y, ts, ent, style) {
-    const cx = X + ts / 2, cy = Y + ts / 2;
+  _entity(g, X, Y, ts, ent) {
+    if (drawEntity(g, ent.id, X, Y, ts)) return;
     g.fillStyle = ent.color;
-    if (ent.cat === 'item') {
-      if (style.pixel) { g.fillRect(X + ts * 0.15, Y + ts * 0.15, ts * 0.7, ts * 0.7); }
-      else { roundRect(g, X + ts * 0.12, Y + ts * 0.12, ts * 0.76, ts * 0.76, ts * 0.25); g.fill(); }
-      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5; g.stroke?.();
-    } else {
-      g.beginPath();
-      if (style.pixel) g.rect(X + ts * 0.1, Y + ts * 0.18, ts * 0.8, ts * 0.78);
-      else g.ellipse(cx, cy + ts * 0.06, ts * 0.42, ts * 0.4, 0, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = 'rgba(0,0,0,.45)'; g.lineWidth = 1; g.stroke();
-    }
-    const light = isLight(ent.color);
-    g.fillStyle = light ? '#111' : '#fff';
-    g.font = `800 ${ts * 0.4}px Inter, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(ent.glyph, cx, cy + ts * 0.08);
+    g.beginPath(); g.ellipse(X + ts / 2, Y + ts / 2, ts * 0.42, ts * 0.4, 0, 0, Math.PI * 2); g.fill();
   }
 
-  _player(g, X, Y, ts) {
-    // personnage générique (pas un sprite officiel)
-    g.fillStyle = '#ff375f';
-    roundRect(g, X - ts * 0.4, Y - ts * 1.0, ts * 0.8, ts * 1.9, ts * 0.3); g.fill();
-    g.fillStyle = '#ffe0bd'; g.beginPath(); g.arc(X, Y - ts * 0.95, ts * 0.38, 0, 7); g.fill();
-    g.fillStyle = '#111'; g.fillRect(X + ts * 0.08, Y - ts * 1.02, ts * 0.1, ts * 0.12);
+  _player(g, cx, footY, ts, running) {
+    const frame = Math.floor(performance.now() / 90) % 4;
+    drawPlayerSprite(g, cx, footY, ts, frame, running);
   }
 
   drawMini() {

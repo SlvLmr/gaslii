@@ -35,7 +35,17 @@ js/arranger.js    notes -> blocs/entités, choix du défilement
 js/renderer.js    rendu canvas du niveau
 js/audio.js       synthé d'aperçu
 js/smm.js         données de jeu (styles, décors, entités, vitesses)
+js/sprites.js     dessins du joueur et des entités
+assets/sprites/   images personnelles optionnelles
 ```
+
+## Visuel et beat
+
+- Le joueur (plombier à casquette rouge) et chaque entité sont dessinés en vectoriel : champignon, 1-Up,
+  fleur de feu, étoile, Goomba, Koopa, Bob-omb, Boo, Thwomp, bloc POW, stalactite…
+  Tu peux les remplacer par tes propres images : voir `assets/sprites/README.md`.
+- **Beat auto** : grosse caisse en blocs POW, charleston en stalactites, caisse claire en Lance-Bill,
+  calé sur le BPM du morceau (5 rythmes). Activé par défaut quand le morceau n'a pas de batterie.
 
 Les vitesses, octaves d'entités et limites sont des valeurs approchées, modifiables dans **Calibration**.
 Fan-outil non officiel, sans lien avec Nintendo.

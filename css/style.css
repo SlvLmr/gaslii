@@ -398,3 +398,15 @@ details.adv summary:hover { color: var(--text); }
   .colcard { break-inside: avoid; background: #fff; border-color: #ccc; }
   .nchip { background: #f5f5f5; color: #000; }
 }
+
+/* icônes d'entités */
+.ico { width: 20px; height: 20px; flex: none; image-rendering: auto; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .4)); }
+.track-row .ico { width: 26px; height: 26px; }
+.legend .ico { width: 22px; height: 22px; }
+.nchip .ico { width: 22px; height: 22px; }
+.drum-map { display: flex; flex-direction: column; gap: 4px; }
+.drum-map span { display: flex; align-items: center; gap: 6px; }
+.beat-card { margin-bottom: 8px; background: linear-gradient(135deg, rgba(47, 111, 224, .12), rgba(159, 220, 255, .06)); border-color: rgba(75, 140, 255, .35); }
+.beat-icons { display: flex; gap: 2px; }
+.bpm { display: flex; align-items: center; gap: 6px; font-size: .76rem; color: var(--muted); flex: none; }
+.bpm input { width: 62px; padding: 6px 8px; font-size: .82rem; }

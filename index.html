@@ -102,6 +102,23 @@
         </div>
         <div class="group">
           <h3>Instruments</h3>
+          <div class="track beat-card off" id="beatCard">
+            <div class="track-top">
+              <label class="switch small"><input type="checkbox" id="beatOn"><span></span></label>
+              <div class="nm"><b>Beat auto</b><small>Blocs POW · Stalactites · Lance-Bill</small></div>
+              <span class="beat-icons" id="beatIcons"></span>
+            </div>
+            <div class="track-row">
+              <select id="beatPattern" aria-label="Rythme">
+                <option value="simple">Simple (boum · tchak)</option>
+                <option value="pop" selected>Pop (avec charleston)</option>
+                <option value="disco">Disco (4 temps)</option>
+                <option value="half">Lent (demi-temps)</option>
+                <option value="kick">Grosse caisse seule</option>
+              </select>
+              <label class="bpm" title="Tempo du beat">BPM<input type="number" id="beatBpm" min="40" max="240" step="1" value="120"></label>
+            </div>
+          </div>
           <div class="tracks" id="tracks"></div>
         </div>
 

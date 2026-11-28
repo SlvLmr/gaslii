@@ -151,7 +151,7 @@ export function arrange(prepared, tracks, settings, cal, timeline) {
   const ordered = prepared.notes.map((n, i) => ({ n, i, tr: trackById.get(n.track) }))
     .sort((a, b) => (a.tr.priority ?? 9) - (b.tr.priority ?? 9) || (b.n.vel ?? 0.7) - (a.n.vel ?? 0.7) || a.i - b.i);
 
-  const counts = { enemy: 0, item: 0, block: 0 };
+  const counts = { enemy: 0, item: 0, gizmo: 0, block: 0 };
   for (const { n, tr } of ordered) {
     const x = Math.round(timeline.posAt(n.t));
     if (x > maxX) { dropped.cut++; continue; }
