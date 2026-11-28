@@ -1,0 +1,41 @@
+# Gaslii Games
+
+Tape le nom d'une musique (ou colle un lien Spotify / YouTube Music / Deezer / Apple Music) et obtiens
+un niveau musical **Super Mario Maker 2** : positions exactes des blocs note et des entités, vitesse
+de défilement recommandée, aperçu visuel et audio.
+
+## Lancer
+
+Site 100 % statique, sans build. Il faut juste un serveur local (les modules JS ne marchent pas en `file://`) :
+
+```bash
+python3 -m http.server 8000
+```
+
+Puis ouvrir http://localhost:8000. Hébergeable tel quel sur GitHub Pages, Netlify, Vercel…
+
+## Sources
+
+- **Partitions MIDI** : BitMidi (notes exactes, morceau complet, énormément de musiques de jeux vidéo).
+- **Titres** : Deezer + Apple Music (extraits de 30 s), transcrits en notes dans le navigateur par
+  Basic Pitch (Spotify). Résultat approximatif ; le site propose la partition MIDI correspondante si elle existe.
+- **Liens** : Spotify (oEmbed), YouTube / YouTube Music (noembed), Deezer, Apple Music → titre → recherche.
+- **Fichiers locaux** : glisser-déposer un `.mid` ou un fichier audio.
+
+## Structure
+
+```
+index.html        interface
+logo.svg          logo
+css/style.css     styles
+js/app.js         orchestration de l'interface
+js/sources.js     recherche et résolution des liens
+js/music.js       MIDI, transcription IA, démos (domaine public)
+js/arranger.js    notes -> blocs/entités, choix du défilement
+js/renderer.js    rendu canvas du niveau
+js/audio.js       synthé d'aperçu
+js/smm.js         données de jeu (styles, décors, entités, vitesses)
+```
+
+Les vitesses, octaves d'entités et limites sont des valeurs approchées, modifiables dans **Calibration**.
+Fan-outil non officiel, sans lien avec Nintendo.
