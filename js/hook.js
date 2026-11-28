@@ -3,13 +3,15 @@
 // On transcrit la plus propre, on repère la phrase qui se répète (le refrain) et on ne garde qu'elle, épurée.
 import { searchDeezer, searchItunes, fetchArrayBuffer } from './sources.js';
 import { transcribeRaw } from './music.js';
-import { detectRhythm, quantize, mergeTies } from './analyze.js';
+import { detectRhythm, quantize, mergeTies, analyzeAudio } from './analyze.js';
 
 const STYLES = [
   { key: 'ringtone', q: 'ringtone', re: /ringtone|sonnerie|marimba/i, label: 'sonnerie', clean: 10 },
-  { key: 'musicbox', q: 'music box', re: /music ?box|boîte à musique|boite a musique/i, label: 'boîte à musique', clean: 9 },
+  { key: 'musicbox', q: 'music box', re: /music ?box|boîte à musique|boite a musique|toy piano|celesta/i, label: 'boîte à musique', clean: 9 },
+  { key: 'easypiano', q: 'easy piano', re: /easy piano|piano facile|simple piano|beginner/i, label: 'piano facile', clean: 9 },
   { key: 'lullaby', q: 'lullaby', re: /lullaby|berceuse|baby|sleep|bedtime/i, label: 'berceuse', clean: 9 },
-  { key: '8bit', q: '8 bit', re: /8.?bit|chiptune|nes /i, label: '8-bit', clean: 8 },
+  { key: '8bit', q: '8 bit', re: /8.?bit|chiptune|nes |16.?bit|retro game/i, label: '8-bit', clean: 8 },
+  { key: 'chiptune', q: 'chiptune', re: /chiptune/i, label: '8-bit', clean: 8 },
   { key: 'kalimba', q: 'kalimba', re: /kalimba|harp|harpe|celesta|glockenspiel|xylophone/i, label: 'kalimba / harpe', clean: 8 },
   { key: 'flute', q: 'flute', re: /flute|flûte|ocarina|whistle|violin|violon/i, label: 'flûte / violon', clean: 7 },
   { key: 'piano', q: 'piano', re: /piano/i, label: 'piano', clean: 7 },
@@ -35,8 +37,12 @@ export async function findHookSources(meta) {
     if (seen.has(r.id)) continue;
     seen.add(r.id);
     const t = norm(r.title);
-    const hits = words.filter((w) => t.includes(w)).length;
-    if (hits < Math.min(words.length, 3)) continue;
+    const tw = t.split(' ');
+    const hits = words.filter((w) => tw.includes(w)).length;
+    if (hits < words.length) continue;
+    // le titre de la reprise doit commencer par le titre cherché (évite « City of Blinding Lights » pour « Blinding Lights »)
+    const firstIdx = tw.indexOf(words[0]);
+    if (firstIdx > 1) continue;
     const text = `${r.title} ${r.subtitle} ${r.artist}`;
     const style = STYLES.find((s) => s.re.test(text));
     if (!style) continue;
@@ -45,7 +51,7 @@ export async function findHookSources(meta) {
     out.push({ ...r, style: style.key, styleLabel: style.label, clean: style.clean });
   }
   out.sort((a, b) => b.clean - a.clean);
-  return out.slice(0, 10);
+  return out.slice(0, 14);
 }
 
 /* ---------- épuration ---------- */
@@ -198,7 +204,8 @@ export async function analyzeCandidate(c, onProgress) {
   onProgress?.(0.05, `Écoute de « ${c.title} » (${c.styleLabel})…`);
   const buf = await fetchArrayBuffer(c.url);
   const rh = await detectRhythm(buf);
-  const raw = await transcribeRaw(buf, (p) => onProgress?.(0.1 + p * 0.8, `Transcription de la version ${c.styleLabel}…`));
+  const raw = await transcribeRaw(buf, (p) => onProgress?.(0.1 + p * 0.8, `Transcription de la version ${c.styleLabel}…`), { minLen: 7 });
+  if (globalThis.__keepRaw) globalThis.__lastRaw = { list: raw.list, rh: { bpm: rh.bpm, beats: rh.beats, grid: rh.grid, duration: rh.duration, period: rh.period } };
   let mel = melodyLine(raw.list.filter((n) => n.vel > 0.2));
   mel = tameOctaves(mel);
   const key = detectKey(mel);
@@ -212,9 +219,9 @@ export async function analyzeCandidate(c, onProgress) {
 export async function buildHookSong(meta, onProgress, { reps = 2, pick = null } = {}) {
   onProgress?.(0.02, 'Recherche de versions où la mélodie est jouée seule (sonnerie, boîte à musique, piano…)');
   const cands = meta.hookCandidates || await findHookSources(meta);
-  if (!cands.length) return null;
+  if (!cands.length && !meta.url) return null;
   const order = pick ? [pick, ...cands.filter((x) => x.id !== pick.id)] : cands;
-  const tries = pick ? 1 : Math.min(6, order.length);
+  const tries = pick ? 1 : Math.min(10, order.length);
   const results = [];
   for (let i = 0; i < tries; i++) {
     const c = order[i];
@@ -232,7 +239,26 @@ export async function buildHookSong(meta, onProgress, { reps = 2, pick = null } 
     r.score = r.quality * 0.7 + r.consensus * 0.2 + (r.hook.bars >= 4 ? 0.05 : 0) + r.c.clean / 200;
   }
   results.sort((x, y) => y.score - x.score);
-  const best = results[0];
+  let best = results[0];
+  // filet de sécurité : aucune reprise fiable -> voix isolée du morceau original
+  if (!pick && meta.url && (!best || best.quality < 0.7)) {
+    try {
+      const buf = await fetchArrayBuffer(meta.url);
+      const an = await analyzeAudio(buf, meta.title, (p, l) => onProgress?.(0.5 + p * 0.45, `Aucune reprise fiable : ${l.charAt(0).toLowerCase()}${l.slice(1)}`), { separate: true });
+      const period = 60 / an.bpm;
+      const beats = [];
+      for (let t = an.beatOffset % period; t <= an.duration + period; t += period) beats.push(t);
+      const grid = [];
+      for (let i = 0; i < beats.length - 1; i++) for (let k = 0; k < 4; k++) grid.push(beats[i] + (k * period) / 4);
+      const mel = an.notes.filter((n) => n.track === 'melody');
+      const hook = findHook(mel, { grid, beats, duration: an.duration });
+      const quality = hook.sim * 0.7 + Math.min(1, hook.notes.length / (hook.bars * 5)) * 0.3;
+      const c = { ...meta, styleLabel: 'voix du morceau original', clean: 0, id: meta.id || 'original' };
+      const r = { c, rh: { bpm: an.bpm }, key: { name: an.key }, hook, quality, mel, score: quality * 0.7 };
+      if (!best || quality > best.quality) best = r;
+      if (!cands.some((x) => x.id === c.id)) cands.push(c);
+    } catch (e) { console.warn('refrain original', e); }
+  }
   if (!best) return null;
   const { hook, rh, key, c } = best;
   const len = hook.end - hook.start;
@@ -272,3 +298,6 @@ export function hookFromMidi(song, melodyTrackId) {
   const h = findHook(mono, { grid, beats, duration: song.duration });
   return { from: h.start, to: h.end, bars: h.bars, sim: h.sim };
 }
+
+// pour les tests
+export const _internals = { melodyLine, tameOctaves, detectKey, snapToKey, findHook, agreement };

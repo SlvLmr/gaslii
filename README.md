@@ -17,6 +17,10 @@ Puis ouvrir http://localhost:8000. Hébergeable tel quel sur GitHub Pages, Netli
 ## Sources
 
 - **Partitions MIDI** : BitMidi (notes exactes, morceau complet, énormément de musiques de jeux vidéo).
+- **Bibliothèque MIDI** : ~20 000 morceaux pop/rock (jeu de données public `foldl/midi` sur Hugging Face),
+  index local dans `data/midi-library.json`, fichiers chargés à la demande. Quand tu choisis un titre audio et
+  qu'une partition du même artiste + titre existe, elle est utilisée automatiquement (notes exactes).
+  Bouton « Ne garder que le refrain » pour isoler la phrase de la mélodie qui revient le plus.
 - **Titres** : Deezer + Apple Music (extraits de 30 s). Analyse intelligente dans le navigateur avec
   Essentia.js : tempo et temps forts, mélodie principale, basse, accords, puis calage sur une grille en
   double-croches. Mode « brut » (Basic Pitch, toutes les notes) disponible dans les réglages avancés.

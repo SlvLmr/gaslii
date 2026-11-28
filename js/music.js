@@ -82,7 +82,7 @@ export async function transcribeAudio(arrayBuffer, title, onProgress, options = 
   onProgress?.(0.97, 'Nettoyage des notes…');
   const onsetT = options.onsetThreshold ?? 0.5;
   const frameT = options.frameThreshold ?? 0.3;
-  const raw = bp.noteFramesToTime(bp.addPitchBendsToNoteEvents(contours, bp.outputToNotesPoly(frames, onsets, onsetT, frameT, 11)));
+  const raw = bp.noteFramesToTime(bp.addPitchBendsToNoteEvents(contours, bp.outputToNotesPoly(frames, onsets, onsetT, frameT, options.minLen ?? 11)));
   const list = raw
     .filter((n) => n.amplitude > 0.25 && n.durationSeconds > 0.06)
     .map((n) => ({ t: n.startTimeSeconds, d: n.durationSeconds, midi: n.pitchMidi, vel: Math.min(1, n.amplitude) }))
