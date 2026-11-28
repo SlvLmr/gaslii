@@ -3,6 +3,7 @@ import { STYLES, THEMES, MIN_WIDTH, MAX_WIDTH, VIEW_COLS, NIGHT_GENERIC_WARN, px
 import { searchAll, searchMidi, detectLink, resolveLink, fetchArrayBuffer } from './sources.js';
 import { parseMidi, transcribeAudio, autoAssign, DEMOS } from './music.js';
 import { analyzeAudio } from './analyze.js';
+import { buildHookSong } from './hook.js';
 import { buildLevel } from './arranger.js';
 import { LevelView } from './renderer.js';
 import { Player, playEntityNote, audioCtx } from './audio.js';
@@ -18,7 +19,7 @@ const state = {
   tracks: [],
   settings: {
     style: 'smw', theme: 'ground', night: false, width: 240, start: 0, end: 30, tempo: 1,
-    methodId: 'auto', customTps: 4, x0: 27, endPad: 6, respectLimits: true, fold: true, clouds: true, engine: 'stems',
+    methodId: 'auto', customTps: 4, x0: 27, endPad: 6, respectLimits: true, fold: true, clouds: true, engine: 'hook',
   },
   result: null,
   listen: 'level',
@@ -153,9 +154,13 @@ async function loadItem(item) {
       progress(0.02, 'Téléchargement de l’extrait audio…');
       const buf = item._buf || item.buffer || await fetchArrayBuffer(item.url);
       item._buf = buf;
-      song = state.settings.engine === 'raw'
+      if (state.settings.engine === 'hook' && !item.buffer) {
+        song = await buildHookSong(item, (p, l) => progress(p, l), { pick: item._pick || null });
+        if (!song) toast('Aucune reprise exploitable trouvée pour ce titre : analyse du morceau original à la place.');
+      }
+      song ||= state.settings.engine === 'raw'
         ? await transcribeAudio(buf, item.title, (p, l) => progress(p, l))
-        : await analyzeAudio(buf, item.title, (p, l) => progress(p, l), { separate: state.settings.engine === 'stems' });
+        : await analyzeAudio(buf, item.title, (p, l) => progress(p, l), { separate: state.settings.engine !== 'smart' });
       if (!song.notes.length) throw new Error('Aucune note détectée dans cet extrait.');
     }
     song.meta = item;
@@ -188,6 +193,7 @@ function setSong(song) {
   guide.screen = 0; guide.done.clear();
   state.beat.bpm = song.bpm || 120;
   state.beat.enabled = !song.tracks.some((t) => t.isDrum);
+  if (song.engine === 'hook') state.beat.pattern = 'simple';
   syncBeat();
   const s = state.settings;
   s.start = 0;
@@ -202,10 +208,11 @@ function setSong(song) {
   $('#songCover').hidden = !meta.cover;
   if (meta.cover) $('#songCover').src = meta.cover;
   const mode = $('#songMode');
-  mode.textContent = song.exact ? (song.kind === 'demo' ? 'Démo · notes exactes' : 'MIDI · notes exactes') : (song.engine === 'stems' ? `Voix séparée · IA${song.key ? ` · ${song.key}` : ''}` : song.engine === 'essentia' ? `Analyse IA${song.key ? ` · ${song.key}` : ''}` : 'Transcription IA brute');
+  mode.textContent = song.exact ? (song.kind === 'demo' ? 'Démo · notes exactes' : 'MIDI · notes exactes') : (song.engine === 'hook' ? `Refrain épuré${song.key ? ` · ${song.key}` : ''}` : song.engine === 'stems' ? `Voix séparée · IA${song.key ? ` · ${song.key}` : ''}` : song.engine === 'essentia' ? `Analyse IA${song.key ? ` · ${song.key}` : ''}` : 'Transcription IA brute');
   mode.className = `badge ${song.exact ? 'exact' : 'ai'}`;
   $('#songSub').textContent = [meta.source, song.bpm ? `≈ ${song.bpm} BPM` : null, `${fmtT(song.duration)}`, `${song.notes.length} notes`].filter(Boolean).join(' · ');
   if (song.kind !== 'audio') $('#midiSuggest').hidden = true;
+  renderHookBar(song);
   syncControls();
   renderTracks();
   rebuild();
@@ -255,7 +262,7 @@ function buildStaticControls() {
   $('#clouds').addEventListener('change', (e) => { state.settings.clouds = e.target.checked; rebuild(); });
   $('#engine').addEventListener('change', (e) => {
     state.settings.engine = e.target.value;
-    if (state.song?.kind === 'audio' && state.song.meta) loadItem(state.song.meta);
+    if (state.song?.kind === 'audio' && state.song.meta) { state.song.meta._pick = null; loadItem(state.song.meta); }
   });
   $('#grid').addEventListener('change', (e) => { view.showGrid = e.target.checked; view.draw(); });
   $('#width').min = MIN_WIDTH; $('#width').max = MAX_WIDTH;
@@ -375,6 +382,22 @@ $('#beatOn').addEventListener('change', (e) => { state.beat.enabled = e.target.c
 $('#beatPattern').addEventListener('change', (e) => { state.beat.pattern = e.target.value; rebuild(); });
 $('#beatBpm').addEventListener('input', (e) => { const v = +e.target.value; if (v >= 40 && v <= 240) { state.beat.bpm = v; debounceRebuild(); } });
 
+function renderHookBar(song) {
+  const bar = $('#hookBar');
+  if (song.engine !== 'hook') { bar.hidden = true; return; }
+  const cur = song.hook.source;
+  bar.innerHTML = `<span>🎯 Refrain tiré de :</span>
+    <select id="hookSrc">${song.hookCandidates.map((c) => `<option value="${esc(c.id)}" ${c.id === cur.id ? 'selected' : ''}>${esc(c.styleLabel)} — ${esc(c.title)} · ${esc(c.artist)}</option>`).join('')}</select>
+    <span class="hint" style="margin:0">Fiabilité du repérage : ${Math.round(song.hook.quality * 100)} %</span>`;
+  bar.hidden = false;
+  $('#hookSrc').addEventListener('change', (e) => {
+    const meta = song.meta;
+    meta.hookCandidates = song.hookCandidates;
+    meta._pick = song.hookCandidates.find((c) => c.id === e.target.value);
+    loadItem(meta);
+  });
+}
+
 let rebuildTimer = null;
 function debounceRebuild() { clearTimeout(rebuildTimer); rebuildTimer = setTimeout(rebuild, 120); }
 
@@ -478,7 +501,8 @@ function renderStats() {
   const theme = THEMES.find((t) => t.id === s.theme);
   if (theme.warn) warns.push(['bad', theme.warn]);
   if (s.night) warns.push(['', theme.warnNight || NIGHT_GENERIC_WARN]);
-  if (!state.song.exact && state.song.engine === 'stems') warns.push(['info', `Pistes séparées par IA (Demucs) : mélodie tirée de la voix isolée, basse et batterie de leurs propres pistes, calées sur ${state.song.bpm} BPM. Pour un résultat exact, préfère une partition MIDI.`]);
+  if (state.song.engine === 'hook') warns.push(['info', `Refrain épuré : ${state.song.hook.bars} mesures repérées dans la version « ${state.song.hook.source.title} » (${state.song.hook.source.styleLabel}) de ${state.song.hook.source.artist}, répétées ${state.song.hook.reps} fois. Si ça ne sonne pas juste, choisis une autre source au-dessus du niveau. « Original » fait écouter ce passage.`]);
+  else if (!state.song.exact && state.song.engine === 'stems') warns.push(['info', `Pistes séparées par IA (Demucs) : mélodie tirée de la voix isolée, basse et batterie de leurs propres pistes, calées sur ${state.song.bpm} BPM. Pour un résultat exact, préfère une partition MIDI.`]);
   else if (!state.song.exact) warns.push(['info', state.song.engine === 'essentia'
     ? `Analyse IA : mélodie principale, basse et accords calés sur ${state.song.bpm} BPM. Pour un résultat exact, choisis une partition MIDI ; pour un autre passage du morceau, dépose le fichier audio complet.`
     : 'Transcription brute de toutes les notes : souvent illisible sur un morceau chargé. Essaie l’analyse intelligente (Réglages avancés).']);
@@ -639,6 +663,7 @@ view.onClickNote = (n, col) => {
 
 /* =================== Lecture =================== */
 let raf = null;
+function origPos() { return state.orig ? state.orig.p0 + (originalAudio.currentTime - state.orig.a0) / state.settings.tempo : 0; }
 let lastPos = 0;
 function animateFlashes() {
   if (raf) return;
@@ -647,7 +672,7 @@ function animateFlashes() {
     const now = performance.now();
     for (const [k, t] of view.highlight) if (now - t > 400) view.highlight.delete(k);
     if (player.playing && state.listen === 'level' || originalAudio && !originalAudio.paused) {
-      const pos = state.listen === 'original' && originalAudio ? (originalAudio.currentTime - state.settings.start) / state.settings.tempo : player.position;
+      const pos = state.listen === 'original' && originalAudio ? origPos() : player.position;
       const tl = state.result.chosen.timeline;
       view.playX = tl.posAt(Math.max(0, pos));
       if (state.listen === 'level') for (const e of player.events) { if (e.time > lastPos && e.time <= pos) view.flash(e.note); }
@@ -671,13 +696,21 @@ function play(from = null) {
   } else {
     const meta = state.song.meta || {};
     if (state.song.kind === 'audio' && meta.url) {
+      const hk = state.song.hook;
+      const url = hk ? hk.source.url : meta.url;
       originalAudio ||= new Audio();
       originalAudio.crossOrigin = 'anonymous';
-      if (originalAudio.src !== meta.url) originalAudio.src = meta.url;
+      if (originalAudio.src !== url) originalAudio.src = url;
       originalAudio.playbackRate = state.settings.tempo;
-      originalAudio.currentTime = state.settings.start + start * state.settings.tempo;
+      // mode refrain : on rejoue le passage repéré dans la reprise
+      const len = hk ? hk.to - hk.from : 0;
+      const at = hk ? hk.from + ((state.settings.start + start * state.settings.tempo) % len) : state.settings.start + start * state.settings.tempo;
+      originalAudio.currentTime = at;
+      state.orig = { a0: at, p0: start };
       originalAudio.play();
       originalAudio.onended = () => stopAll();
+      clearInterval(state.origTimer);
+      if (hk) state.origTimer = setInterval(() => { if (originalAudio.currentTime >= hk.to) { originalAudio.currentTime = hk.from; state.orig = { a0: hk.from, p0: origPos() }; } }, 50);
     } else {
       // original MIDI : toutes les notes, timing exact, sans quantification
       const ents = Object.fromEntries(state.cal.entities.map((e) => [e.id, e]));
@@ -698,10 +731,11 @@ function play(from = null) {
 }
 function pause() {
   player.pause();
-  if (originalAudio && !originalAudio.paused) { originalAudio.pause(); player.pausedAt = (originalAudio.currentTime - state.settings.start) / state.settings.tempo; }
+  if (originalAudio && !originalAudio.paused) { originalAudio.pause(); player.pausedAt = origPos(); }
   $('#btnPlay').classList.remove('on');
 }
 function stopAll(resetView = true) {
+  clearInterval(state.origTimer);
   player.stop(true);
   if (originalAudio) originalAudio.pause();
   $('#btnPlay').classList.remove('on');

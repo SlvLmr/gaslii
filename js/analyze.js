@@ -280,3 +280,16 @@ export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}, op
   if (bpm < 70) bpm *= 2;
   return { title, notes, tracks, duration, bpm: Math.round(bpm), beatOffset: beats.find((b) => b >= 0) ?? 0, key, exact: false, kind: 'audio', engine: stems ? 'stems' : 'essentia', gpu: stems?.gpu };
 }
+
+// Outils partagés avec le mode refrain
+export async function detectRhythm(arrayBuffer) {
+  const ess = await getEssentia();
+  const { mono } = await decode(arrayBuffer);
+  const duration = mono.length / SR;
+  const rh = ess.RhythmExtractor2013(ess.arrayToVector(mono), 208, 'multifeature', 40);
+  let bpm = rh.bpm;
+  const ticks = Array.from(ess.vectorToArray(rh.ticks));
+  const g = buildGrid(ticks, bpm, duration, 4);
+  return { bpm, duration, ...g };
+}
+export { quantize, mergeTies, snapIndex };

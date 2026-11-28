@@ -54,6 +54,12 @@ async function decodeTo22k(arrayBuffer) {
   return off.startRendering();
 }
 
+// Notes brutes (polyphoniques) d'un audio, sans tri par voix
+export async function transcribeRaw(arrayBuffer, onProgress, options = {}) {
+  const song = await transcribeAudio(arrayBuffer, '', onProgress, { ...options, raw: true });
+  return song;
+}
+
 export async function transcribeAudio(arrayBuffer, title, onProgress, options = {}) {
   onProgress?.(0.02, 'Chargement du moteur de transcription…');
   bpModulePromise ||= import(BASIC_PITCH);
@@ -72,6 +78,7 @@ export async function transcribeAudio(arrayBuffer, title, onProgress, options = 
     .filter((n) => n.amplitude > 0.25 && n.durationSeconds > 0.06)
     .map((n) => ({ t: n.startTimeSeconds, d: n.durationSeconds, midi: n.pitchMidi, vel: Math.min(1, n.amplitude) }))
     .sort((a, b) => a.t - b.t || b.midi - a.midi);
+  if (options.raw) return { list, duration: audio.duration };
   return { ...splitVoices(list), title, duration: audio.duration, bpm: estimateBpm(list), exact: false, kind: 'audio' };
 }
 

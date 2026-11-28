@@ -65,6 +65,7 @@
       <div class="suggest" id="midiSuggest" hidden></div>
       <button class="ghost" id="btnNew" type="button">↺ Changer de musique</button>
     </section>
+    <div class="hookbar" id="hookBar" hidden></div>
 
     <div class="grid">
       <aside class="panel settings" id="settings">
@@ -127,7 +128,8 @@
           <div class="group">
             <h3>Analyse des titres audio</h3>
             <select id="engine">
-              <option value="stems">Précise : sépare la voix et les instruments (recommandé)</option>
+              <option value="hook">Refrain épuré : trouve une reprise propre et ne garde que le refrain (recommandé)</option>
+              <option value="stems">Précise : sépare la voix et les instruments du morceau original</option>
               <option value="smart">Rapide : mélodie + basse + accords sans séparation</option>
               <option value="raw">Brute : toutes les notes (Basic Pitch)</option>
             </select>

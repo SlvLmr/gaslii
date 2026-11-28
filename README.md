@@ -21,7 +21,11 @@ Puis ouvrir http://localhost:8000. Hébergeable tel quel sur GitHub Pages, Netli
   Essentia.js : tempo et temps forts, mélodie principale, basse, accords, puis calage sur une grille en
   double-croches. Mode « brut » (Basic Pitch, toutes les notes) disponible dans les réglages avancés.
   Le site propose aussi la partition MIDI correspondante si elle existe (plus fidèle).
-- **Mode précis (par défaut)** : séparation des pistes voix / basse / batterie / autres avec Demucs (Meta, MIT)
+- **Mode refrain (par défaut)** : cherche des reprises où la mélodie est jouée seule (sonnerie, boîte à musique,
+  berceuse, 8-bit, kalimba, piano…), transcrit les plus propres, repère la phrase qui se répète à l'identique
+  (le refrain) et ne garde qu'elle, nettoyée (ligne mélodique, gamme, rythme), répétée 2 fois. La version
+  retenue est celle dont le refrain se répète le mieux ; une autre peut être choisie au-dessus du niveau.
+- **Mode précis** : séparation des pistes voix / basse / batterie / autres avec Demucs (Meta, MIT)
   via ONNX Runtime Web (WebGPU ou WebAssembly). Mélodie tirée de la voix isolée, basse de la piste basse,
   batterie repérée sur la piste batterie. Modèle de 180 Mo téléchargé une fois puis mis en cache.
 - **Liens** : Spotify (oEmbed), YouTube / YouTube Music (noembed), Deezer, Apple Music → titre → recherche.
@@ -38,6 +42,7 @@ js/sources.js     recherche et résolution des liens
 js/music.js       MIDI, transcription brute, démos (domaine public)
 js/analyze.js     analyse intelligente (Essentia.js)
 js/separate.js    séparation des pistes (Demucs)
+js/hook.js        mode refrain (reprises propres, repérage du refrain)
 js/arranger.js    notes -> blocs/entités, choix du défilement
 js/renderer.js    rendu canvas du niveau
 js/audio.js       synthé d'aperçu

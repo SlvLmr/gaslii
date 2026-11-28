@@ -412,3 +412,5 @@ details.adv summary:hover { color: var(--text); }
 .bpm input { width: 62px; padding: 6px 8px; font-size: .82rem; }
 .nchip { grid-template-columns: auto 1fr auto auto; }
 .nchip-cloud { grid-column: 2 / -1; font-size: .74rem; color: #bfe3ff; }
+.hookbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: -4px 0 16px; padding: 10px 14px; border-radius: 14px; background: linear-gradient(135deg, rgba(255, 143, 210, .1), rgba(181, 123, 255, .1)); border: 1px solid rgba(181, 123, 255, .3); font-size: .9rem; animation: pop .3s var(--ease); }
+.hookbar select { width: auto; max-width: 100%; flex: 1 1 280px; }
