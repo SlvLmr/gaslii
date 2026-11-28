@@ -2,6 +2,7 @@ import { STYLES, THEMES, MIN_WIDTH, MAX_WIDTH, VIEW_COLS, NIGHT_GENERIC_WARN, px
   loadCalibration, saveCalibration, resetCalibration } from './smm.js';
 import { searchAll, searchMidi, detectLink, resolveLink, fetchArrayBuffer } from './sources.js';
 import { parseMidi, transcribeAudio, autoAssign, DEMOS } from './music.js';
+import { analyzeAudio } from './analyze.js';
 import { buildLevel } from './arranger.js';
 import { LevelView } from './renderer.js';
 import { Player, playEntityNote, audioCtx } from './audio.js';
@@ -17,7 +18,7 @@ const state = {
   tracks: [],
   settings: {
     style: 'smw', theme: 'ground', night: false, width: 240, start: 0, end: 30, tempo: 1,
-    methodId: 'auto', customTps: 4, x0: 27, endPad: 6, respectLimits: true, fold: true,
+    methodId: 'auto', customTps: 4, x0: 27, endPad: 6, respectLimits: true, fold: true, clouds: true, engine: 'smart',
   },
   result: null,
   listen: 'level',
@@ -112,7 +113,7 @@ function renderResults(midi, audio, info) {
   resultsEl.innerHTML = `
     ${info ? `<div class="res-info">${info}</div>` : ''}
     ${midi.length ? `<div class="res-section"><h4>Partitions MIDI <span class="tag exact">notes exactes · morceau complet</span></h4>${midi.map((r, i) => item(r, i)).join('')}</div>` : ''}
-    ${audio.length ? `<div class="res-section"><h4>Titres <span class="tag ai">transcription IA · extrait 30 s</span></h4>${audio.map((r, i) => item(r, i + midi.length)).join('')}</div>` : ''}`;
+    ${audio.length ? `<div class="res-section"><h4>Titres <span class="tag ai">analyse IA · extrait 30 s</span></h4>${audio.map((r, i) => item(r, i + midi.length)).join('')}</div>` : ''}`;
   resultsEl.querySelectorAll('.res-item').forEach((el) => el.addEventListener('click', () => {
     resultsEl.hidden = true;
     loadItem(currentItems[+el.dataset.i]);
@@ -150,8 +151,11 @@ async function loadItem(item) {
       song = await parseMidi(buf, item.title);
     } else {
       progress(0.02, 'Téléchargement de l’extrait audio…');
-      const buf = item.buffer || await fetchArrayBuffer(item.url);
-      song = await transcribeAudio(buf, item.title, (p, l) => progress(p, l));
+      const buf = item._buf || item.buffer || await fetchArrayBuffer(item.url);
+      item._buf = buf;
+      song = state.settings.engine === 'raw'
+        ? await transcribeAudio(buf, item.title, (p, l) => progress(p, l))
+        : await analyzeAudio(buf, item.title, (p, l) => progress(p, l));
       if (!song.notes.length) throw new Error('Aucune note détectée dans cet extrait.');
     }
     song.meta = item;
@@ -198,7 +202,7 @@ function setSong(song) {
   $('#songCover').hidden = !meta.cover;
   if (meta.cover) $('#songCover').src = meta.cover;
   const mode = $('#songMode');
-  mode.textContent = song.exact ? (song.kind === 'demo' ? 'Démo · notes exactes' : 'MIDI · notes exactes') : 'Transcription IA';
+  mode.textContent = song.exact ? (song.kind === 'demo' ? 'Démo · notes exactes' : 'MIDI · notes exactes') : (song.engine === 'essentia' ? `Analyse IA${song.key ? ` · ${song.key}` : ''}` : 'Transcription IA brute');
   mode.className = `badge ${song.exact ? 'exact' : 'ai'}`;
   $('#songSub').textContent = [meta.source, song.bpm ? `≈ ${song.bpm} BPM` : null, `${fmtT(song.duration)}`, `${song.notes.length} notes`].filter(Boolean).join(' · ');
   if (song.kind !== 'audio') $('#midiSuggest').hidden = true;
@@ -248,6 +252,11 @@ function buildStaticControls() {
   bindRange('x0', 'x0', (v) => `X ${v}`);
   $('#respectLimits').addEventListener('change', (e) => { state.settings.respectLimits = e.target.checked; rebuild(); });
   $('#fold').addEventListener('change', (e) => { state.settings.fold = e.target.checked; rebuild(); });
+  $('#clouds').addEventListener('change', (e) => { state.settings.clouds = e.target.checked; rebuild(); });
+  $('#engine').addEventListener('change', (e) => {
+    state.settings.engine = e.target.value;
+    if (state.song?.kind === 'audio' && state.song.meta) loadItem(state.song.meta);
+  });
   $('#grid').addEventListener('change', (e) => { view.showGrid = e.target.checked; view.draw(); });
   $('#width').min = MIN_WIDTH; $('#width').max = MAX_WIDTH;
 }
@@ -339,8 +348,9 @@ function beatNotes() {
   const b = state.beat;
   if (!b.enabled || !state.song) return { notes: [], track: null };
   const step = 60 / b.bpm / 4;
-  const first = state.song.notes.reduce((m, n) => Math.min(m, n.t), Infinity);
-  const t0 = Number.isFinite(first) ? first : 0;
+  const first = state.song.beatOffset ?? state.song.notes.reduce((m, n) => Math.min(m, n.t), Infinity);
+  let t0 = Number.isFinite(first) ? first : 0;
+  while (t0 - 16 * step >= 0) t0 -= 16 * step; // remonte au début du morceau, en mesures entières
   const pat = PATTERNS[b.pattern];
   const notes = [];
   const end = state.song.duration;
@@ -468,7 +478,9 @@ function renderStats() {
   const theme = THEMES.find((t) => t.id === s.theme);
   if (theme.warn) warns.push(['bad', theme.warn]);
   if (s.night) warns.push(['', theme.warnNight || NIGHT_GENERIC_WARN]);
-  if (!state.song.exact) warns.push(['info', 'Notes issues d’une transcription IA de l’extrait de 30 s : la mélodie est approchée. Pour un résultat exact, choisis une partition MIDI.']);
+  if (!state.song.exact) warns.push(['info', state.song.engine === 'essentia'
+    ? `Analyse IA : mélodie principale, basse et accords calés sur ${state.song.bpm} BPM. Pour un résultat exact, choisis une partition MIDI ; pour un autre passage du morceau, dépose le fichier audio complet.`
+    : 'Transcription brute de toutes les notes : souvent illisible sur un morceau chargé. Essaie l’analyse intelligente (Réglages avancés).']);
   if (res.dropped.cut) warns.push(['bad', `${res.dropped.cut} notes dépassent la fin du niveau. Allonge le niveau, raccourcis l’extrait (Fin) ou augmente le tempo.`]);
   if (res.dropped.limit) warns.push(['', `${res.dropped.limit} notes retirées pour respecter les limites d’entités du jeu (accompagnement retiré en premier). Astuce : place la suite dans la sous-zone.`]);
   if (res.dropped.collision) warns.push(['', `${res.dropped.collision} notes impossibles à empiler dans la même colonne (il faut 2 cases par note : bloc + entité).`]);
@@ -539,7 +551,8 @@ function renderGuide() {
         <img class="ico" src="${iconURL(n.entity)}" alt="">
         <span class="nchip-ent">${esc(ents[n.entity].name)}</span>
         <span class="nchip-y">Y ${n.y}</span>
-        <span class="nchip-n">${n.drum ? esc(ents[n.entity].sound) : noteName(n.midi)}</span></button>`).join('')}</div>
+        <span class="nchip-n">${n.drum ? esc(ents[n.entity].sound) : noteName(n.midi)}</span>
+        ${n.cloud != null ? `<span class="nchip-cloud" title="Bloc nuage anti-rebond juste au-dessus de l’entité">☁ Nuage en Y ${n.cloud}</span>` : ''}</button>`).join('')}</div>
     </div>`;
   };
   const screenBlock = (k) => {
@@ -606,7 +619,7 @@ view.onHover = (n, h) => {
   let html = `<b>X ${h.col}</b> · Y ${h.row}`;
   if (n) {
     const e = ents[n.entity];
-    html = `<b>X ${n.x} · Y ${n.y}</b> (bloc note)<br>${esc(e.name)} sur Y ${n.y + 1} · ${esc(e.sound)}<br>${n.drum ? 'Percussion' : `${noteName(n.midi)} / ${noteNameEn(n.midi)}`} · à ${fmtT(n.tq)}.${String(Math.floor((n.tq % 1) * 100)).padStart(2, '0')}`;
+    html = `<b>X ${n.x} · Y ${n.y}</b> (bloc note)<br>${esc(e.name)} sur Y ${n.y + 1} · ${esc(e.sound)}<br>${n.cloud != null ? `Nuage anti-rebond en Y ${n.cloud}<br>` : ''}${n.drum ? 'Percussion' : `${noteName(n.midi)} / ${noteNameEn(n.midi)}`} · à ${fmtT(n.tq)}.${String(Math.floor((n.tq % 1) * 100)).padStart(2, '0')}`;
   } else if (h.row === 0) html += ' · sol';
   else if (h.row <= 2) html += ' · couloir du joueur';
   tip.innerHTML = html;
@@ -722,8 +735,8 @@ const slug = () => (state.song?.title || 'niveau').toLowerCase().normalize('NFD'
 $('#btnCsv').addEventListener('click', () => {
   if (!state.result) return;
   const ents = Object.fromEntries(state.cal.entities.map((e) => [e.id, e]));
-  const rows = [['X', 'Y_bloc_note', 'Y_entite', 'Entite', 'Son', 'Note', 'Temps_s']];
-  for (const n of state.result.chosen.res.notes) rows.push([n.x, n.y, n.y + 1, ents[n.entity].name, ents[n.entity].sound, n.drum ? '' : noteName(n.midi), n.tq.toFixed(3)]);
+  const rows = [['X', 'Y_bloc_note', 'Y_entite', 'Y_nuage', 'Entite', 'Son', 'Note', 'Temps_s']];
+  for (const n of state.result.chosen.res.notes) rows.push([n.x, n.y, n.y + 1, n.cloud ?? '', ents[n.entity].name, ents[n.entity].sound, n.drum ? '' : noteName(n.midi), n.tq.toFixed(3)]);
   download(`${slug()}-gaslii.csv`, rows.map((r) => r.join(';')).join('\n'), 'text/csv');
 });
 $('#btnJson').addEventListener('click', () => {
@@ -733,7 +746,7 @@ $('#btnJson').addEventListener('click', () => {
     titre: state.song.title, style: state.settings.style, decor: state.settings.theme, nuit: state.settings.night,
     longueur: state.settings.width, minuteur: r.timer,
     defilement: { methode: c.method.name, segments: c.segments.map((s) => ({ x0: Math.round(s.x0), x1: Math.round(s.x1), blocsParSeconde: +s.tps.toFixed(3) })) },
-    notes: c.res.notes.map((n) => ({ x: n.x, y: n.y, entite: n.entity, note: n.drum ? null : noteName(n.midi), t: +n.tq.toFixed(3) })),
+    notes: c.res.notes.map((n) => ({ x: n.x, y: n.y, entite: n.entity, nuage: n.cloud, note: n.drum ? null : noteName(n.midi), t: +n.tq.toFixed(3) })),
   }, null, 2), 'application/json');
 });
 $('#btnPrint').addEventListener('click', () => { $('#gAll').checked = true; selectTab('guide'); setTimeout(() => window.print(), 50); });
@@ -786,3 +799,4 @@ syncControls();
 loadCustomSprites(SPRITE_IDS);
 $('#beatIcons').innerHTML = ['pow', 'icicle', 'blaster'].map((id) => `<img class="ico" src="${iconURL(id)}" alt="">`).join('');
 onSpritesChange(() => { if (state.result) { renderTracks(); renderStats(); renderGuide(); } view.draw(); });
+window.gaslii = state; // accès console pour le débogage

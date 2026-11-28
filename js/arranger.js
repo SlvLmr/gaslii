@@ -108,7 +108,7 @@ function buildCustomSegments(notes, duration, usable, methods) {
 }
 
 /* ---------- Placement vertical et horizontal ---------- */
-function trackShift(trackNotes, entity) {
+function trackShift(trackNotes, entity, rowMax) {
   // choisit un décalage d'octave pour que le maximum de notes tienne dans la plage
   if (!trackNotes.length || entity.drum) return 0;
   let best = 0, bestFit = -1;
@@ -116,7 +116,7 @@ function trackShift(trackNotes, entity) {
     let fit = 0;
     for (const n of trackNotes) {
       const y = n.midi + k * 12 - entity.base;
-      if (y >= NOTE_ROW_MIN && y <= NOTE_ROW_MAX) fit++;
+      if (y >= NOTE_ROW_MIN && y <= rowMax) fit++;
     }
     if (fit > bestFit || (fit === bestFit && Math.abs(k) < Math.abs(best))) { bestFit = fit; best = k; }
   }
@@ -133,12 +133,14 @@ export function arrange(prepared, tracks, settings, cal, timeline) {
     const id = tr.drumMap?.[kind] || { kick: 'bobomb', snare: 'blaster', hat: 'thwomp' }[kind];
     return entities[id];
   };
+  // avec nuages : bloc (y) + entité (y+1) + nuage (y+2) + place où l'entité atterrit (y+3)
+  const ROW_MAX = settings.clouds ? LEVEL_ROWS - 4 : NOTE_ROW_MAX;
   // décalages d'octave par piste
   const shifts = new Map();
   for (const tr of tracks) {
     if (!tr.enabled || tr.isDrum) continue;
     const ent = entities[tr.entity];
-    shifts.set(tr.id, trackShift(prepared.notes.filter((n) => n.track === tr.id), ent));
+    shifts.set(tr.id, trackShift(prepared.notes.filter((n) => n.track === tr.id), ent, ROW_MAX));
   }
   const maxX = settings.width - settings.endPad;
   const cols = new Map(); // x -> Map(row -> {kind:'b'|'e', ref})
@@ -158,15 +160,15 @@ export function arrange(prepared, tracks, settings, cal, timeline) {
     let ent, y;
     if (tr.isDrum) {
       ent = drumEntity(tr, n.midi);
-      const kindRow = { kick: 4, snare: 7, hat: 10 }[ent.drum] ?? 6;
+      const kindRow = { kick: 3, snare: 7, hat: 11 }[ent.drum] ?? 6;
       y = kindRow;
     } else {
       ent = entities[tr.entity];
       y = n.midi + (shifts.get(tr.id) || 0) - ent.base;
-      if (y < NOTE_ROW_MIN || y > NOTE_ROW_MAX) {
+      if (y < NOTE_ROW_MIN || y > ROW_MAX) {
         if (!settings.fold) { dropped.range++; continue; }
         while (y < NOTE_ROW_MIN) y += 12;
-        while (y > NOTE_ROW_MAX) y -= 12;
+        while (y > ROW_MAX) y -= 12;
         if (y < NOTE_ROW_MIN) { dropped.range++; continue; }
         folded++;
       }
@@ -181,7 +183,7 @@ export function arrange(prepared, tracks, settings, cal, timeline) {
       if (!tr.isDrum) {
         y += ent.base - alt.base;
         while (y < NOTE_ROW_MIN) y += 12;
-        while (y > NOTE_ROW_MAX) y -= 12;
+        while (y > ROW_MAX) y -= 12;
       }
       ent = alt;
       overflow++;
@@ -192,7 +194,8 @@ export function arrange(prepared, tracks, settings, cal, timeline) {
     // même son déjà présent dans la colonne -> doublon
     if (col.get(y)?.kind === 'b' && col.get(y).ent === ent.id) { dropped.duplicate++; continue; }
     const blocked = (r) => col.has(r);
-    const ok = (yy) => yy >= NOTE_ROW_MIN && yy <= NOTE_ROW_MAX && !blocked(yy) && !blocked(yy + 1)
+    const ok = (yy) => yy >= NOTE_ROW_MIN && yy <= ROW_MAX && !blocked(yy) && !blocked(yy + 1)
+      && (!settings.clouds || (!blocked(yy + 2) && !blocked(yy + 3)))
       && col.get(yy + 2)?.kind !== 'b' && col.get(yy - 1)?.kind !== 'e';
     if (!ok(y)) {
       // les percussions peuvent monter/descendre librement (hauteur non significative)
@@ -204,10 +207,11 @@ export function arrange(prepared, tracks, settings, cal, timeline) {
     }
     col.set(y, { kind: 'b', ent: ent.id });
     col.set(y + 1, { kind: 'e', ent: ent.id });
+    if (settings.clouds) { col.set(y + 2, { kind: 'c' }); col.set(y + 3, { kind: 'l' }); counts.block++; }
     counts[ent.cat]++;
     counts.block++;
     const pitch = tr.isDrum ? n.midi : ent.base + y;
-    placed.push({ x, y, entity: ent.id, track: tr.id, midi: pitch, srcMidi: n.midi, t: n.t, tq: timeline.timeAt(x), drum: !!tr.isDrum });
+    placed.push({ x, y, entity: ent.id, track: tr.id, midi: pitch, srcMidi: n.midi, t: n.t, tq: timeline.timeAt(x), drum: !!tr.isDrum, cloud: settings.clouds ? y + 2 : null });
   }
   placed.sort((a, b) => a.x - b.x || a.y - b.y);
 

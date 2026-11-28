@@ -410,3 +410,5 @@ details.adv summary:hover { color: var(--text); }
 .beat-icons { display: flex; gap: 2px; }
 .bpm { display: flex; align-items: center; gap: 6px; font-size: .76rem; color: var(--muted); flex: none; }
 .bpm input { width: 62px; padding: 6px 8px; font-size: .82rem; }
+.nchip { grid-template-columns: auto 1fr auto auto; }
+.nchip-cloud { grid-column: 2 / -1; font-size: .74rem; color: #bfe3ff; }

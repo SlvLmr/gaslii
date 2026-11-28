@@ -17,8 +17,10 @@ Puis ouvrir http://localhost:8000. Hébergeable tel quel sur GitHub Pages, Netli
 ## Sources
 
 - **Partitions MIDI** : BitMidi (notes exactes, morceau complet, énormément de musiques de jeux vidéo).
-- **Titres** : Deezer + Apple Music (extraits de 30 s), transcrits en notes dans le navigateur par
-  Basic Pitch (Spotify). Résultat approximatif ; le site propose la partition MIDI correspondante si elle existe.
+- **Titres** : Deezer + Apple Music (extraits de 30 s). Analyse intelligente dans le navigateur avec
+  Essentia.js : tempo et temps forts, mélodie principale, basse, accords, puis calage sur une grille en
+  double-croches. Mode « brut » (Basic Pitch, toutes les notes) disponible dans les réglages avancés.
+  Le site propose aussi la partition MIDI correspondante si elle existe (plus fidèle).
 - **Liens** : Spotify (oEmbed), YouTube / YouTube Music (noembed), Deezer, Apple Music → titre → recherche.
 - **Fichiers locaux** : glisser-déposer un `.mid` ou un fichier audio.
 
@@ -30,7 +32,8 @@ logo.svg          logo
 css/style.css     styles
 js/app.js         orchestration de l'interface
 js/sources.js     recherche et résolution des liens
-js/music.js       MIDI, transcription IA, démos (domaine public)
+js/music.js       MIDI, transcription brute, démos (domaine public)
+js/analyze.js     analyse intelligente (Essentia.js)
 js/arranger.js    notes -> blocs/entités, choix du défilement
 js/renderer.js    rendu canvas du niveau
 js/audio.js       synthé d'aperçu
@@ -39,7 +42,10 @@ js/sprites.js     dessins du joueur et des entités
 assets/sprites/   images personnelles optionnelles
 ```
 
-## Visuel et beat
+## Visuel, beat et nuages
+
+- **Nuages anti-rebond** : un bloc nuage juste au-dessus de chaque entité. Elle rebondit une fois sur le bloc
+  note (la note joue), traverse le nuage par en dessous et reste posée dessus. Positions données dans le guide.
 
 - Le joueur (plombier à casquette rouge) et chaque entité sont dessinés en vectoriel : champignon, 1-Up,
   fleur de feu, étoile, Goomba, Koopa, Bob-omb, Boo, Thwomp, bloc POW, stalactite…

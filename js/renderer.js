@@ -153,6 +153,7 @@ export class LevelView {
       if (n.x < x0 - 1 || n.x > x1) continue;
       const fl = this.highlight.get(`${n.x},${n.y}`);
       const age = fl ? (now - fl) / 350 : 1;
+      if (n.cloud != null) this._cloud(g, sx(n.x), sy(n.cloud), ts, style);
       this._noteBlock(g, sx(n.x), sy(n.y), ts, style, age < 1 ? age : null);
       this._entity(g, sx(n.x), sy(n.y + 1) - (age < 1 ? Math.sin(age * Math.PI) * ts * 0.6 : 0), ts, L.entities[n.entity]);
     }
@@ -263,6 +264,22 @@ export class LevelView {
     }
     g.fillStyle = '#222'; g.font = `700 ${ts * 0.62}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('♪', X + ts / 2, Y + ts / 2 + 1);
+  }
+
+  _cloud(g, X, Y, ts, style) {
+    g.save();
+    g.fillStyle = '#ffffff'; g.strokeStyle = 'rgba(40,60,110,.55)'; g.lineWidth = Math.max(1, ts * 0.06);
+    g.beginPath();
+    g.arc(X + ts * 0.28, Y + ts * 0.58, ts * 0.24, Math.PI * 0.5, Math.PI * 1.5);
+    g.arc(X + ts * 0.5, Y + ts * 0.4, ts * 0.27, Math.PI, Math.PI * 2);
+    g.arc(X + ts * 0.72, Y + ts * 0.58, ts * 0.24, Math.PI * 1.5, Math.PI * 0.5);
+    g.closePath(); g.fill(); g.stroke();
+    if (ts > 14) {
+      g.fillStyle = '#1a1022';
+      g.fillRect(X + ts * 0.4, Y + ts * 0.45, ts * 0.05, ts * 0.12);
+      g.fillRect(X + ts * 0.55, Y + ts * 0.45, ts * 0.05, ts * 0.12);
+    }
+    g.restore();
   }
 
   _entity(g, X, Y, ts, ent) {
