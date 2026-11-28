@@ -22,8 +22,17 @@ export async function parseMidi(arrayBuffer, title) {
       sum += n.midi;
     }
     const family = isDrum ? 'Batterie' : GM_FAMILY(tr.instrument?.number ?? 0);
+    // part des notes jouées seules (une mélodie est surtout monophonique)
+    const ns = [...tr.notes].sort((a, b) => a.time - b.time);
+    let solo = 0;
+    for (let k = 0; k < ns.length; k++) {
+      const prev = ns[k - 1], next = ns[k + 1];
+      const overl = (prev && prev.time + prev.duration > ns[k].time + 0.02) || (next && next.time < ns[k].time + 0.02);
+      if (!overl) solo++;
+    }
     tracks.push({
       id, isDrum,
+      mono: ns.length ? solo / ns.length : 0,
       name: (tr.name || tr.instrument?.name || `Piste ${i + 1}`).trim(),
       family,
       program: tr.instrument?.number ?? 0,
@@ -127,7 +136,24 @@ function estimateBpm(list) {
 export function autoAssign(song) {
   const melodic = song.tracks.filter((t) => !t.isDrum).sort((a, b) => b.noteCount - a.noteCount);
   const byPitch = [...melodic].sort((a, b) => b.avg - a.avg);
-  const melody = song.tracks.find((t) => t.id === 'melody') || byPitch.find((t) => t.noteCount >= 8) || byPitch[0];
+  // score « mélodie » : nom évocateur, famille d'instrument, monophonie, registre, quantité de notes
+  const melScore = (t) => {
+    const nm = `${t.name} ${t.family}`.toLowerCase();
+    let s = 0;
+    if (/melod|vocal|voice|voix|chant|lead|solo|sing|main|theme|tema/.test(nm)) s += 3;
+    if (/pad|string|ensemble|choir|fx|bass|basse|drum|percu|chord|accomp|arp|rhythm|back/.test(nm)) s -= 2;
+    const fam = Math.floor((t.program ?? 0) / 8); // familles GM
+    if ([7, 8, 9, 10].includes(fam)) s += 1.2;     // cuivres, anches, flûtes, synthé lead
+    const voiceLike = [52, 53, 54].includes(t.program) && (t.mono ?? 0) > 0.8; // « voice oohs » joue souvent le chant
+    if (voiceLike) s += 2.5;
+    else if ([4, 6, 11, 12].includes(fam)) s -= 1.5;    // basse, ensembles, pads, effets
+    s += (t.mono ?? 0.5) * 2.5;
+    s -= Math.abs((t.avg || 60) - 70) / 8;
+    s += Math.min(1, t.noteCount / 150);
+    if (t.noteCount < 12) s -= 3;
+    return s;
+  };
+  const melody = song.tracks.find((t) => t.id === 'melody') || [...melodic].sort((a, b) => melScore(b) - melScore(a))[0] || byPitch[0];
   const bass = song.tracks.find((t) => t.id === 'bass') || [...melodic].reverse().find((t) => t.avg < 52 && t !== melody);
   const pool = ['koopa', 'spiketop', 'lakitu', 'drybones', 'cheep', 'boo', 'fireflower', 'oneup', 'mushroom'];
   let pi = 0;

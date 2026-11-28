@@ -132,6 +132,18 @@ function tameOctaves(notes) {
 }
 
 /* ---------- repérage du refrain (phrase qui se répète) ---------- */
+// similarité de deux suites de notes (classes de hauteur), tolérante au placement rythmique
+function seqSim(a, b) {
+  if (!a.length || !b.length) return 0;
+  const n = a.length, m = b.length;
+  let prev = Array.from({ length: m + 1 }, (_, j) => j);
+  for (let i = 1; i <= n; i++) {
+    const cur = [i];
+    for (let j = 1; j <= m; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return 1 - prev[m] / Math.max(n, m);
+}
 function findHook(notes, rh) {
   const { grid, beats } = rh;
   const slotOf = (t) => { let lo = 0, hi = grid.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (grid[m] <= t) lo = m; else hi = m; } return t - grid[lo] < grid[hi] - t ? lo : hi; };
@@ -160,7 +172,12 @@ function findHook(notes, rh) {
             if (x || y) union++;
             if (x && y2 && x.midi % 12 === y2.midi % 12) match++;
           }
-          bestSim = Math.max(bestSim, union ? match / union : 0);
+          const slotSim = union ? match / union : 0;
+          // même phrase jouée avec un rythme un peu différent : on compare aussi la suite des notes
+          const seqA = [], seqB = [];
+          for (let k = 0; k < wSlots; k++) { const x = slots.get(a + k), y = slots.get(b + k); if (x) seqA.push(x.midi % 12); if (y) seqB.push(y.midi % 12); }
+          const variety = new Set(seqA).size >= 3 ? 1 : 0.6; // une note répétée n'est pas une mélodie
+          bestSim = Math.max(bestSim, Math.max(slotSim, seqSim(seqA, seqB) * 0.92) * variety);
         }
         // score : répétition + densité, bonus aux phrases longues
         const score = bestSim * 1.0 + Math.min(1, countA / (W * 6)) * 0.35 + (W === 8 ? 0.2 : W === 4 ? 0.1 : -0.15);
@@ -238,4 +255,20 @@ export async function buildHookSong(meta, onProgress, { reps = 2, pick = null } 
     hook: { source: c, bars: hook.bars, sim: hook.sim, quality: best.quality, consensus: best.consensus, compared: results.length, from: hook.start, to: hook.end, reps },
     hookCandidates: cands,
   };
+}
+
+// Refrain d'une partition MIDI : repère la phrase de la mélodie qui se répète le mieux
+export function hookFromMidi(song, melodyTrackId) {
+  const bpm = song.bpm || 120;
+  const period = 60 / bpm;
+  const beats = [];
+  for (let t = 0; t <= song.duration + period; t += period) beats.push(t);
+  const grid = [];
+  for (let i = 0; i < beats.length - 1; i++) for (let k = 0; k < 4; k++) grid.push(beats[i] + (k * period) / 4);
+  const mel = song.notes.filter((n) => n.track === melodyTrackId).sort((a, b) => a.t - b.t);
+  // une note par attaque (la plus aiguë) pour la comparaison
+  const mono = [];
+  for (const n of mel) { const p = mono[mono.length - 1]; if (p && n.t - p.t < 0.03) { if (n.midi > p.midi) mono[mono.length - 1] = n; } else mono.push(n); }
+  const h = findHook(mono, { grid, beats, duration: song.duration });
+  return { from: h.start, to: h.end, bars: h.bars, sim: h.sim };
 }

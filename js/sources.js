@@ -39,6 +39,55 @@ export async function searchMidi(q, signal) {
   }));
 }
 
+/* ---------- Bibliothèque MIDI (jeu de données public foldl/midi, ~20 000 morceaux) ---------- */
+const LIB_ROWS = 'https://datasets-server.huggingface.co/rows?dataset=foldl/midi&config=default&split=train&length=1&offset=';
+let libPromise = null;
+const libNorm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+async function loadLibrary() {
+  libPromise ||= fetch('data/midi-library.json').then((r) => r.json()).then((names) => names.map((n, i) => ({ i, name: n, norm: libNorm(n.replace(/\.\d+$/, '')) })));
+  return libPromise;
+}
+const STOP = new Set(['the', 'a', 'an', 'feat', 'ft', 'de', 'la', 'le', 'les', 'and', 'of', 'version', 'remastered', 'remaster', 'edit', 'radio', 'original', 'mix']);
+export async function searchLibrary(q, max = 8) {
+  const lib = await loadLibrary().catch(() => []);
+  const toks = libNorm(q.replace(/\(.*?\)|\[.*?\]/g, ' ')).split(' ').filter((t) => t.length > 1 && !STOP.has(t));
+  if (!toks.length) return [];
+  const scored = [];
+  for (const e of lib) {
+    let hit = 0;
+    for (const t of toks) if (e.norm.includes(t)) hit++;
+    if (hit < Math.max(1, Math.ceil(toks.length * 0.75))) continue;
+    scored.push({ e, score: hit / toks.length - e.norm.length / 1000 });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, max).map(({ e }) => {
+    const v = e.name.match(/\.(\d+)$/);
+    return { kind: 'midi', id: `lib-${e.i}`, title: e.name.replace(/\.\d+$/, ''), subtitle: `Partition MIDI · bibliothèque${v ? ` · version ${+v[1] + 1}` : ''}`, source: 'Bibliothèque MIDI', url: `lib:${e.i}` };
+  });
+}
+// Les fichiers sont stockés sous forme de chaîne « b'MThd\\x00…' » (repr Python), parfois échappée deux fois
+function pyBytesToArray(str) {
+  let s = str;
+  for (let pass = 0; pass < 4 && /^b['"]/.test(s); pass++) {
+    const q = s[1];
+    s = s.slice(2, s.endsWith(q) ? -1 : undefined);
+    let out = '';
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c !== '\\') { out += c; continue; }
+      const n = s[++i];
+      if (n === 'x') { out += String.fromCharCode(parseInt(s.substr(i + 1, 2), 16)); i += 2; }
+      else if (n === 'n') out += '\n'; else if (n === 'r') out += '\r'; else if (n === 't') out += '\t';
+      else if (n === '0') out += '\0'; else out += n;
+    }
+    s = out;
+  }
+  if (!s.startsWith('MThd')) { try { const b = atob(str); if (b.startsWith('MThd')) s = b; } catch { /* rien */ } }
+  const a = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255;
+  return a;
+}
+
 export async function searchDeezer(q) {
   const data = await jsonp(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=8`);
   return (data.data || []).filter((t) => t.preview).map((t) => ({
@@ -124,9 +173,10 @@ export async function resolveLink(link) {
 /* ---------- Recherche combinée ---------- */
 export async function searchAll(q, signal) {
   const settle = (p) => p.then((v) => v, () => []);
-  const [midi, deezer, itunes] = await Promise.all([
-    settle(searchMidi(q, signal)), settle(searchDeezer(q)), settle(searchItunes(q, signal)),
+  const [bitmidi, lib, deezer, itunes] = await Promise.all([
+    settle(searchMidi(q, signal)), settle(searchLibrary(q)), settle(searchDeezer(q)), settle(searchItunes(q, signal)),
   ]);
+  const midi = [...lib.slice(0, 4), ...bitmidi, ...lib.slice(4)];
   // fusion audio : priorité Deezer, Apple Music en complément sans doublons
   const seen = new Set();
   const audio = [];
@@ -140,6 +190,11 @@ export async function searchAll(q, signal) {
 }
 
 export async function fetchArrayBuffer(url, signal) {
+  if (url.startsWith('lib:')) {
+    const d = await getJSON(LIB_ROWS + url.slice(4), signal);
+    const bytes = pyBytesToArray(d.rows[0].row.midi);
+    return bytes.buffer;
+  }
   const r = await fetch(url, { signal });
   if (!r.ok) throw new Error(`Téléchargement impossible (HTTP ${r.status})`);
   return r.arrayBuffer();

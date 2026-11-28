@@ -1,9 +1,9 @@
 import { STYLES, THEMES, MIN_WIDTH, MAX_WIDTH, VIEW_COLS, NIGHT_GENERIC_WARN, pxToTps, noteName, noteNameEn,
   loadCalibration, saveCalibration, resetCalibration } from './smm.js';
-import { searchAll, searchMidi, detectLink, resolveLink, fetchArrayBuffer } from './sources.js';
+import { searchAll, searchMidi, searchLibrary, detectLink, resolveLink, fetchArrayBuffer } from './sources.js';
 import { parseMidi, transcribeAudio, autoAssign, DEMOS } from './music.js';
 import { analyzeAudio } from './analyze.js';
-import { buildHookSong } from './hook.js';
+import { buildHookSong, hookFromMidi } from './hook.js';
 import { buildLevel } from './arranger.js';
 import { LevelView } from './renderer.js';
 import { Player, playEntityNote, audioCtx } from './audio.js';
@@ -154,6 +154,24 @@ async function loadItem(item) {
       progress(0.02, 'Téléchargement de l’extrait audio…');
       const buf = item._buf || item.buffer || await fetchArrayBuffer(item.url);
       item._buf = buf;
+      // 1) une partition MIDI du même artiste + titre existe ? c'est exact : on la prend
+      if (!item.buffer && !item._skipMidi) {
+        progress(0.02, 'Recherche d’une partition MIDI exacte…');
+        const exact = await findExactMidi(item);
+        if (exact) {
+          const mb = await fetchArrayBuffer(exact.url);
+          song = await parseMidi(mb, item.title);
+          song.meta = { ...exact, cover: item.cover, title: item.title, fromAudio: item };
+          setSong(song);
+          progress(null);
+          toast(`Partition MIDI trouvée (« ${exact.title} ») : notes exactes utilisées.`);
+          const box = $('#midiSuggest');
+          box.innerHTML = '<span>🎼 Partition exacte utilisée.</span><button class="ghost" type="button">Analyser l’audio à la place</button>';
+          box.hidden = false;
+          box.querySelector('button').onclick = () => { box.hidden = true; loadItem({ ...item, _skipMidi: true }); };
+          return;
+        }
+      }
       if (state.settings.engine === 'hook' && !item.buffer) {
         song = await buildHookSong(item, (p, l) => progress(p, l), { pick: item._pick || null });
         if (!song) toast('Aucune reprise exploitable trouvée pour ce titre : analyse du morceau original à la place.');
@@ -172,6 +190,22 @@ async function loadItem(item) {
     progress(null);
     toast(`Échec du chargement : ${e.message || e}`, true);
   }
+}
+
+const normT = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(feat|ft)\b.*$/, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+async function findExactMidi(item) {
+  if (!item.artist) return null;
+  const title = normT(item.title);
+  const artistFull = normT(item.artist.split(/,|&| x | feat/i)[0]);
+  const artist = [...artistFull.split(' ').filter((w) => w.length > 2 && w !== 'the'), artistFull.replace(/ /g, '')].filter(Boolean);
+  if (!title || !artist.length) return null;
+  const tw = title.split(' ').filter((w) => w.length > 1);
+  const [lib, bit] = await Promise.all([searchLibrary(`${item.artist} ${title}`, 12).catch(() => []), searchMidi(`${artistFull} ${title}`).catch(() => [])]);
+  return [...lib, ...bit].find((r) => {
+    const n = normT(r.title).replace(/\bmid\b/g, '');
+    const compact = n.replace(/ /g, '');
+    return tw.every((w) => n.includes(w)) && artist.some((a) => n.includes(a) || compact.includes(a));
+  }) || null;
 }
 
 async function suggestMidi(item) {
@@ -384,6 +418,31 @@ $('#beatBpm').addEventListener('input', (e) => { const v = +e.target.value; if (
 
 function renderHookBar(song) {
   const bar = $('#hookBar');
+  if (song.kind === 'midi' && song.duration > 40) {
+    const mel = state.tracks.find((t) => t.priority === 1);
+    bar.innerHTML = `<span>🎯 Partition complète (${fmtT(song.duration)}).</span>
+      <button class="primary" type="button" id="midiHook">Ne garder que le refrain</button>
+      <span class="hint" style="margin:0">Repère la phrase de la mélodie qui revient le plus et la joue 2 fois.</span>`;
+    bar.hidden = !mel;
+    $('#midiHook')?.addEventListener('click', () => {
+      const h = hookFromMidi(song, mel.id);
+      if (!h || h.to - h.from < 2) { toast('Pas de refrain clair dans cette partition.'); return; }
+      const len = h.to - h.from;
+      const notes = [];
+      for (let r = 0; r < 2; r++) for (const n of song.notes) if (n.t >= h.from - 0.01 && n.t < h.to - 0.01) notes.push({ ...n, t: n.t - h.from + r * len });
+      const sub = { ...song, notes, duration: len * 2, title: song.title, kind: 'midi-hook', refrainOf: song,
+        tracks: song.tracks.map((t) => ({ ...t, noteCount: notes.filter((n) => n.track === t.id).length })).filter((t) => t.noteCount) };
+      setSong(sub);
+      toast(`Refrain : ${h.bars} mesures (de ${fmtT(h.from)} à ${fmtT(h.to)}), répétées 2 fois.`);
+    });
+    return;
+  }
+  if (song.kind === 'midi-hook') {
+    bar.innerHTML = `<span>🎯 Refrain seul.</span><button class="ghost" type="button" id="midiFull">Revenir à la partition complète</button>`;
+    bar.hidden = false;
+    $('#midiFull').addEventListener('click', () => setSong(song.refrainOf));
+    return;
+  }
   if (song.engine !== 'hook') { bar.hidden = true; return; }
   const cur = song.hook.source;
   bar.innerHTML = `<span>🎯 Refrain tiré de :</span>
