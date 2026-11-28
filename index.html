@@ -127,9 +127,11 @@
           <div class="group">
             <h3>Analyse des titres audio</h3>
             <select id="engine">
-              <option value="smart">Intelligente : mélodie + basse + accords (recommandé)</option>
+              <option value="stems">Précise : sépare la voix et les instruments (recommandé)</option>
+              <option value="smart">Rapide : mélodie + basse + accords sans séparation</option>
               <option value="raw">Brute : toutes les notes (Basic Pitch)</option>
             </select>
+            <p class="hint">Le mode précis télécharge un modèle de 180 Mo la première fois (gardé ensuite en cache). Compte une à quelques minutes par extrait ; c’est bien plus rapide sur un navigateur compatible WebGPU (Chrome, Edge).</p>
           </div>
           <div class="group">
             <h3>Forcer un défilement</h3>

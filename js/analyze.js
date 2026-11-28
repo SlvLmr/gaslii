@@ -17,13 +17,47 @@ async function decode(arrayBuffer) {
   const ctx = new AC();
   const decoded = await ctx.decodeAudioData(arrayBuffer.slice(0));
   ctx.close();
-  const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * SR), SR);
+  const off = new OfflineAudioContext(2, Math.ceil(decoded.duration * SR), SR);
   const src = off.createBufferSource();
   src.buffer = decoded;
   src.connect(off.destination);
   src.start();
   const buf = await off.startRendering();
-  return buf.getChannelData(0);
+  const left = buf.getChannelData(0), right = buf.getChannelData(1);
+  const mono = new Float32Array(left.length);
+  for (let i = 0; i < mono.length; i++) mono[i] = (left[i] + right[i]) * 0.5;
+  return { left, right, mono };
+}
+const energy = (a) => { let e = 0; for (let i = 0; i < a.length; i += 4) e += a[i] * a[i]; return e; };
+
+// Batterie séparée -> grosse caisse / caisse claire / charleston calés sur la grille
+function detectDrums(ess, drums, grid, step) {
+  const v = ess.arrayToVector(drums);
+  const bands = {
+    kick: ess.vectorToArray(ess.LowPass(v, 140, SR).signal),
+    snare: ess.vectorToArray(ess.BandPass(v, 1500, 2200, SR).signal),
+    hat: ess.vectorToArray(ess.HighPass(v, 7000, SR).signal),
+  };
+  const win = Math.max(256, Math.floor(Math.min(0.05, step * 0.8) * SR));
+  const out = [];
+  for (const [kind, sig] of Object.entries(bands)) {
+    const e = grid.map((t) => {
+      const a = Math.max(0, Math.floor((t - 0.01) * SR)); let s = 0;
+      for (let i = a; i < Math.min(sig.length, a + win); i++) s += sig[i] * sig[i];
+      return Math.sqrt(s / win);
+    });
+    const sorted = [...e].sort((x, y) => x - y);
+    const med = sorted[Math.floor(sorted.length * 0.5)] || 0;
+    const max = sorted[sorted.length - 1] || 0;
+    const thr = Math.max(med * 2.2, max * (kind === 'hat' ? 0.3 : 0.22));
+    for (let i = 0; i < grid.length; i++) {
+      // pic local au-dessus du seuil
+      if (e[i] > thr && e[i] >= (e[i - 1] || 0) && e[i] >= (e[i + 1] || 0)) {
+        out.push({ t: grid[i], d: step, midi: kind === 'kick' ? 36 : kind === 'snare' ? 38 : 42, vel: kind === 'hat' ? 0.5 : 0.85 });
+      }
+    }
+  }
+  return out;
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0)); // laisse l'interface respirer
@@ -129,12 +163,20 @@ function chordTones(name) {
 }
 
 /* ---------- analyse complète ---------- */
-export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}) {
+export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}, opts = {}) {
   onProgress(0.03, 'Chargement du moteur d’analyse…');
   const ess = await getEssentia();
-  onProgress(0.08, 'Décodage de l’audio…');
-  const signal = await decode(arrayBuffer);
+  onProgress(0.05, 'Décodage de l’audio…');
+  const { left, right, mono: signal } = await decode(arrayBuffer);
   const duration = signal.length / SR;
+  let stems = null;
+  const outer = onProgress;
+  if (opts.separate) {
+    const { separateStems } = await import('./separate.js');
+    stems = await separateStems(left, right, (f, l) => outer(0.05 + f * 0.65, l));
+    // la suite occupe les 30 % restants
+    onProgress = (f, l) => outer(0.7 + f * 0.3, l);
+  }
   const vec = ess.arrayToVector(signal);
   await tick();
 
@@ -148,9 +190,16 @@ export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}) {
 
   onProgress(0.3, 'Extraction de la mélodie principale…');
   await tick();
-  const eq = ess.EqualLoudness(vec).signal;
+  // avec séparation : la voix isolée (ou la piste « autres » si le morceau est instrumental)
+  let melSrc = vec, melSource = 'mix';
+  if (stems) {
+    const useVocals = energy(stems.vocals) > energy(signal) * 0.04;
+    melSrc = ess.arrayToVector(useVocals ? stems.vocals : stems.other);
+    melSource = useVocals ? 'voix' : 'instrument principal';
+  }
+  const eq = ess.EqualLoudness(melSrc).signal;
   // hop 128, plage voix/lead ~ La2 à Sol6
-  const mel = ess.PredominantPitchMelodia(eq, 10, 3, 2048, false, 0.8, 128, 1, 40, 1600, 100, 110);
+  const mel = ess.PredominantPitchMelodia(eq, 10, 3, 2048, false, 0.8, 128, 1, 40, 1600, 100, stems ? 80 : 110);
   const melPitch = ess.vectorToArray(mel.pitch);
   let melody = contourToNotes(melPitch, 128 / SR, { minDur: Math.min(0.12, step * 0.8), jump: 0.8, minMidi: 45, maxMidi: 96 });
   melody = fixOctaves(melody);
@@ -158,7 +207,7 @@ export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}) {
 
   onProgress(0.6, 'Extraction de la ligne de basse…');
   await tick();
-  const low = ess.LowPass(vec, 250, SR).signal;
+  const low = stems ? ess.arrayToVector(stems.bass) : ess.LowPass(vec, 250, SR).signal;
   const bass = ess.PredominantPitchMelodia(low, 10, 3, 4096, false, 0.8, 256, 1, 40, 280, 120, 35);
   const bassPitch = ess.vectorToArray(bass.pitch);
   const bassHop = 256 / SR;
@@ -177,7 +226,9 @@ export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}) {
 
   onProgress(0.8, 'Reconnaissance des accords…');
   await tick();
-  const ton = ess.TonalExtractor(vec, 4096, 2048, 440);
+  let tonSrc = vec;
+  if (stems) { const h = new Float32Array(signal.length); for (let i = 0; i < h.length; i++) h[i] = stems.other[i] + stems.bass[i] * 0.6; tonSrc = ess.arrayToVector(h); }
+  const ton = ess.TonalExtractor(tonSrc, 4096, 2048, 440);
   const chordFrames = vecToStrings(ess, ton.chords_progression);
   const key = `${ton.key_key || ''} ${ton.key_scale === 'minor' ? 'mineur' : ton.key_scale === 'major' ? 'majeur' : ''}`.trim();
   const chordHop = 2048 / SR;
@@ -203,8 +254,12 @@ export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}) {
     }
   }
 
+  let drumNotes = [];
+  if (stems) { onProgress(0.92, 'Repérage de la batterie…'); await tick(); drumNotes = detectDrums(ess, stems.drums, grid, step); }
+
   onProgress(0.97, 'Mise en forme…');
   const notes = [
+    ...drumNotes.map((n) => ({ ...n, track: 'drums' })),
     ...melody.map((n) => ({ ...n, vel: 0.9, track: 'melody' })),
     ...bassNotes.map((n) => ({ ...n, vel: 0.75, track: 'bass' })),
     ...chords.map((n) => ({ t: n.t, d: n.d, midi: n.midi, vel: 0.5, track: 'chords' })),
@@ -218,8 +273,10 @@ export async function analyzeAudio(arrayBuffer, title, onProgress = () => {}) {
     mk('melody', 'Mélodie principale', 'Voix / lead'),
     mk('bass', 'Basse', 'Une note par temps'),
     mk('chords', 'Accords', key ? `Tonalité ${key}` : 'Une fois par mesure'),
+    { ...mk('drums', 'Batterie', 'Extraite de la piste batterie'), isDrum: true },
   ].filter((t) => t.noteCount);
+  if (stems) tracks[0].family = `Extraite de la ${melSource}`;
 
   if (bpm < 70) bpm *= 2;
-  return { title, notes, tracks, duration, bpm: Math.round(bpm), beatOffset: beats.find((b) => b >= 0) ?? 0, key, exact: false, kind: 'audio', engine: 'essentia' };
+  return { title, notes, tracks, duration, bpm: Math.round(bpm), beatOffset: beats.find((b) => b >= 0) ?? 0, key, exact: false, kind: 'audio', engine: stems ? 'stems' : 'essentia', gpu: stems?.gpu };
 }

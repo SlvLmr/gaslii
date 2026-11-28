@@ -21,6 +21,9 @@ Puis ouvrir http://localhost:8000. Hébergeable tel quel sur GitHub Pages, Netli
   Essentia.js : tempo et temps forts, mélodie principale, basse, accords, puis calage sur une grille en
   double-croches. Mode « brut » (Basic Pitch, toutes les notes) disponible dans les réglages avancés.
   Le site propose aussi la partition MIDI correspondante si elle existe (plus fidèle).
+- **Mode précis (par défaut)** : séparation des pistes voix / basse / batterie / autres avec Demucs (Meta, MIT)
+  via ONNX Runtime Web (WebGPU ou WebAssembly). Mélodie tirée de la voix isolée, basse de la piste basse,
+  batterie repérée sur la piste batterie. Modèle de 180 Mo téléchargé une fois puis mis en cache.
 - **Liens** : Spotify (oEmbed), YouTube / YouTube Music (noembed), Deezer, Apple Music → titre → recherche.
 - **Fichiers locaux** : glisser-déposer un `.mid` ou un fichier audio.
 
@@ -34,6 +37,7 @@ js/app.js         orchestration de l'interface
 js/sources.js     recherche et résolution des liens
 js/music.js       MIDI, transcription brute, démos (domaine public)
 js/analyze.js     analyse intelligente (Essentia.js)
+js/separate.js    séparation des pistes (Demucs)
 js/arranger.js    notes -> blocs/entités, choix du défilement
 js/renderer.js    rendu canvas du niveau
 js/audio.js       synthé d'aperçu

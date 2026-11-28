@@ -18,7 +18,7 @@ const state = {
   tracks: [],
   settings: {
     style: 'smw', theme: 'ground', night: false, width: 240, start: 0, end: 30, tempo: 1,
-    methodId: 'auto', customTps: 4, x0: 27, endPad: 6, respectLimits: true, fold: true, clouds: true, engine: 'smart',
+    methodId: 'auto', customTps: 4, x0: 27, endPad: 6, respectLimits: true, fold: true, clouds: true, engine: 'stems',
   },
   result: null,
   listen: 'level',
@@ -155,7 +155,7 @@ async function loadItem(item) {
       item._buf = buf;
       song = state.settings.engine === 'raw'
         ? await transcribeAudio(buf, item.title, (p, l) => progress(p, l))
-        : await analyzeAudio(buf, item.title, (p, l) => progress(p, l));
+        : await analyzeAudio(buf, item.title, (p, l) => progress(p, l), { separate: state.settings.engine === 'stems' });
       if (!song.notes.length) throw new Error('Aucune note détectée dans cet extrait.');
     }
     song.meta = item;
@@ -202,7 +202,7 @@ function setSong(song) {
   $('#songCover').hidden = !meta.cover;
   if (meta.cover) $('#songCover').src = meta.cover;
   const mode = $('#songMode');
-  mode.textContent = song.exact ? (song.kind === 'demo' ? 'Démo · notes exactes' : 'MIDI · notes exactes') : (song.engine === 'essentia' ? `Analyse IA${song.key ? ` · ${song.key}` : ''}` : 'Transcription IA brute');
+  mode.textContent = song.exact ? (song.kind === 'demo' ? 'Démo · notes exactes' : 'MIDI · notes exactes') : (song.engine === 'stems' ? `Voix séparée · IA${song.key ? ` · ${song.key}` : ''}` : song.engine === 'essentia' ? `Analyse IA${song.key ? ` · ${song.key}` : ''}` : 'Transcription IA brute');
   mode.className = `badge ${song.exact ? 'exact' : 'ai'}`;
   $('#songSub').textContent = [meta.source, song.bpm ? `≈ ${song.bpm} BPM` : null, `${fmtT(song.duration)}`, `${song.notes.length} notes`].filter(Boolean).join(' · ');
   if (song.kind !== 'audio') $('#midiSuggest').hidden = true;
@@ -478,7 +478,8 @@ function renderStats() {
   const theme = THEMES.find((t) => t.id === s.theme);
   if (theme.warn) warns.push(['bad', theme.warn]);
   if (s.night) warns.push(['', theme.warnNight || NIGHT_GENERIC_WARN]);
-  if (!state.song.exact) warns.push(['info', state.song.engine === 'essentia'
+  if (!state.song.exact && state.song.engine === 'stems') warns.push(['info', `Pistes séparées par IA (Demucs) : mélodie tirée de la voix isolée, basse et batterie de leurs propres pistes, calées sur ${state.song.bpm} BPM. Pour un résultat exact, préfère une partition MIDI.`]);
+  else if (!state.song.exact) warns.push(['info', state.song.engine === 'essentia'
     ? `Analyse IA : mélodie principale, basse et accords calés sur ${state.song.bpm} BPM. Pour un résultat exact, choisis une partition MIDI ; pour un autre passage du morceau, dépose le fichier audio complet.`
     : 'Transcription brute de toutes les notes : souvent illisible sur un morceau chargé. Essaie l’analyse intelligente (Réglages avancés).']);
   if (res.dropped.cut) warns.push(['bad', `${res.dropped.cut} notes dépassent la fin du niveau. Allonge le niveau, raccourcis l’extrait (Fin) ou augmente le tempo.`]);

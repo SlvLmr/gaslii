@@ -127,7 +127,11 @@ export function autoAssign(song) {
   const enabledCount = { n: 0 };
   return song.tracks.map((t) => {
     const out = { ...t, transpose: 0, enabled: false, priority: 5, entity: 'goomba' };
-    if (t.isDrum) { out.enabled = true; out.priority = 4; out.entity = 'bobomb'; out.drumMap = { kick: 'bobomb', snare: 'blaster', hat: 'thwomp' }; return out; }
+    if (t.isDrum) {
+      out.enabled = true; out.priority = 4; out.entity = 'pow';
+      out.drumMap = song.engine === 'stems' ? { kick: 'pow', snare: 'blaster', hat: 'icicle' } : { kick: 'bobomb', snare: 'blaster', hat: 'thwomp' };
+      return out;
+    }
     if (t === melody) { out.enabled = true; out.priority = 1; out.entity = t.avg > 66 ? 'shellmet' : 'goomba'; return out; }
     if (t === bass) { out.enabled = true; out.priority = 2; out.entity = 'sledge'; return out; }
     out.entity = pool[pi++ % pool.length];
